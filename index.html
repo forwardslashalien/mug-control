@@ -432,7 +432,7 @@ class Mug {
 
   push(...cmds) {
     for (const c of cmds) {
-      if (c.replace) this.queue = this.queue.filter(q => q.bytes[0] !== c.bytes[0]);
+      if (c.replace) this.queue = this.queue.filter(q => q.group || q.bytes[0] !== c.bytes[0]);
       this.queue.push(c);
     }
     this.onChange?.(); this.pump();
@@ -444,30 +444,48 @@ class Mug {
       const c = this.current = this.queue.shift();
       const ok = await this.carryOut(c, () => c.dead || epoch !== this.epoch);
       if (epoch !== this.epoch) return;
-      if (!ok && !c.dead) { if (this.want.ai) this.ai = false; this.queue = []; this.want = {}; this.onFail?.(c.label); }
+      if (!ok && !c.dead) {
+        const s = this.status; this.note(`Didn’t ${c.label}. ` + (c.heard ? `The mug answered: heat ${s.on ? 'on' : 'off'}, light ${s.night ? 'on' : 'off'}, target ${s.target}` : 'No answer'));
+        if (this.want.ai) this.ai = false; this.queue = []; this.want = {}; this.onFail?.(c.label, c.heard);
+      }
       this.current = null;
     }
     this.want = {}; this.onChange?.();
   }
   async carryOut(c, dropped) {
-    if (c.run) return c.run(dropped);
     if (c.skip?.(this.status)) return true;
-    for (let tries = 0; tries < 3; tries++) {
+    if (c.run) return c.run(dropped);
+    for (let tries = 0; tries < (c.tries || 3); tries++) {
       if (dropped()) return true;
       try { await this.tx(c.bytes); } catch { await sleep(300); continue; }
       if (!c.ok) { await sleep(150); return true; }
       for (let i = 0; i < 3; i++) {
         await sleep(250); if (dropped()) return true;
         const s = await this.read(); if (dropped()) return true;
+        if (s) c.heard = true;
         if (s && c.ok(s)) return true;
       }
     }
-    return !c.ok;
+    return !c.ok || !!c.soft;
   }
 
   /* What the person can do */
   same(c) { return s => Math.abs(s.target - Math.round(clampC(c) * 100) / 100) < 0.02; }
-  setTarget(c) { this.want.target = clampC(c); this.push({ bytes: CMD.target(c), ok: this.same(c), label: 'change the temperature', replace: true }); }
+  setTarget(c) {
+    this.want.target = clampC(c);
+    const ok = this.same(c), set = { bytes: CMD.target(c), ok, label: 'change the temperature' }, rgb = this.tint?.();
+    if (!rgb || this.ai || !(this.want.on ?? this.status.on)) return this.push({ ...set, replace: true });
+    // With a color on, the mug can ignore a new temperature. Ask once, then switch the light off, set it, and light it again.
+    this.want = { ...this.want, on: true, night: true };
+    this.queue = this.queue.filter(q => !q.group);
+    this.push(...[
+      { ...set, skip: ok, tries: 1, soft: true },
+      { bytes: CMD.night([0, 0, 0], false), ok: s => !s.night, skip: s => ok(s) || !s.night, label: 'change the temperature' },
+      { ...set, skip: ok },
+      { bytes: CMD.heat(true), ok: s => s.on, skip: s => s.on || s.empty, label: 'go back to heating' },
+      { bytes: CMD.night(rgb, true), skip: s => s.on && s.night, run: dropped => this.tryTint(rgb, dropped) },
+      { ...set, skip: ok }].map(q => ({ ...q, group: true })));
+  }
   heat(c) {
     this.want = { on: true, target: clampC(c) }; this.stoppedEmpty = false; this.emptySince = 0;
     const target = { bytes: CMD.target(c), ok: this.same(c), skip: this.same(c), label: 'set the temperature' };
@@ -485,7 +503,8 @@ class Mug {
     this.push({ bytes: CMD.music(null), skip: s => s.music === null }, { bytes: CMD.night(rgb, true), replace: true, run: dropped => this.tryTint(rgb, dropped) });
   }
   async tryTint(rgb, dropped) {
-    const target = this.status.target, say = s => s ? `heat ${s.on ? 'on' : 'off'}, light ${s.night ? 'on' : 'off'}` : 'no answer';
+    rgb = this.tint?.() || rgb;
+    const target = this.want.target ?? this.status.target, say = s => s ? `heat ${s.on ? 'on' : 'off'}, light ${s.night ? 'on' : 'off'}` : 'no answer';
     // Both have to stay on for 5 readings in a row: the mug can take a moment to drop one.
     const settle = async () => {
       let s = null, good = 0;
@@ -505,9 +524,9 @@ class Mug {
       r = await settle(); if (!r) return true;
       this.note('Color while heating, heat sent again: ' + say(r.s));
     }
-    const fixTarget = { bytes: CMD.target(target), ok: this.same(target), skip: this.same(target), label: 'set the temperature' };
-    if (r.both) { this.tintAt = Date.now(); this.queue.unshift(fixTarget); this.onTint?.('works'); return true; }
-    this.want = { on: true, night: false };
+    const to = this.want.target ?? target, fixTarget = { bytes: CMD.target(to), ok: this.same(to), skip: this.same(to), label: 'set the temperature' };   // it may have been changed meanwhile
+    if (r.both) { this.tintAt = Date.now(); if (!this.queue.some(q => q.group)) this.queue.unshift({ ...fixTarget, tries: 1, soft: true }); this.onTint?.('works'); return true; }
+    this.want = { on: true, night: false, target: to };
     this.queue = [{ bytes: CMD.night([0, 0, 0], false), ok: s => !s.night, skip: s => !s.night, label: 'turn the night light off' },
       { bytes: CMD.heat(true), ok: s => s.on, skip: s => s.on || s.empty, label: 'go back to heating' }, fixTarget];
     this.onTint?.('refused'); return true;
@@ -667,10 +686,11 @@ function renderMug(s, w, held) {
   text('ainame', (ai ? 'On' : 'Off') + (mug.aiLeft === null ? '' : mug.aiLeft > 0 ? `, ${span(mug.aiLeft)} left` : ', no time left'));
 }
 
+const VERSION = '5';
 function facts() {
   const s = mug.status;
   return [['Bluetooth name', mug.device?.name || '–'], ['Model', 'S6 Plus'], ['Firmware Version', mug.info?.fw || '–'], ['Hardware Version', mug.info?.hw || '–'],
-    ['Battery', s ? `${s.battery}% (${(s.mv / 1000).toFixed(2)} V)` : '–']];
+    ['Battery', s ? `${s.battery}% (${(s.mv / 1000).toFixed(2)} V)` : '–'], ['App version', VERSION]];
 }
 function renderInfo() {
   const rows = facts();
@@ -681,14 +701,14 @@ function renderInfo() {
 
 /* ---------- Temperature wheel ---------- */
 const ROW = 54;
-let wheelV = null, quiet = 0, sendT, settleT;
+let wheelV = null, quiet = 0, byHand = false, sendT, settleT;
 function drawWheel() {
   const [lo, hi] = range(); let h = '';
   for (let v = hi; v >= lo; v--) h += `<div>${v}°${mem.unit}</div>`;   // hotter is up
   $('wheel').innerHTML = h; wheelV = null;
 }
 function wheelTo(v, smooth) {
-  wheelV = v; quiet = Date.now() + (smooth ? 500 : 120);
+  wheelV = v; byHand = false; quiet = Date.now() + (smooth ? 500 : 120);
   $('wheel').scrollTo({ top: (range()[1] - v) * ROW, behavior: smooth ? 'smooth' : 'instant' });
 }
 // Heating: send the new target. Not heating: keep it until the power button is tapped.
@@ -698,12 +718,15 @@ function pick(v) {
   sendT = setTimeout(() => { if (goal !== null && mug.stage === 'ready' && (mug.want.on ?? mug.status.on)) { const c = goal; goal = null; mug.setTarget(c); } }, 600);
   render();
 }
-$('wheel').onscroll = () => { clearTimeout(settleT); settleT = setTimeout(readWheel, 160); if (Date.now() > quiet) readWheel(); };
+$('wheel').onscroll = () => { clearTimeout(settleT); settleT = setTimeout(readWheel, 160); if (byHand && Date.now() > quiet) readWheel(); };
 function readWheel() {
   if (document.body.dataset.view !== 'ctl' || !$('wheel').offsetParent) return;   // a hidden wheel reads as its top, the hottest
   const [lo, hi] = range(), v = Math.min(hi, Math.max(lo, hi - Math.round($('wheel').scrollTop / ROW)));
-  if (v !== wheelV) { wheelV = v; pick(v); }
+  if (v === wheelV) return;
+  if (!byHand) return wheelTo(wheelV);                             // the app's own scrolling stopped short: finish it, never send it
+  wheelV = v; pick(v);
 }
+for (const e of ['touchstart', 'touchmove', 'pointerdown', 'wheel']) $('wheel').addEventListener(e, () => { byHand = true; }, { passive: true });
 const nudge = d => { const [lo, hi] = range(), v = Math.min(hi, Math.max(lo, shown() + d)); wheelTo(v, true); pick(v); };
 $('up').onclick = () => nudge(1); $('down').onclick = () => nudge(-1);
 $('wheel').onkeydown = e => { const d = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, PageUp: 5, PageDown: -5 }[e.key]; if (d) { e.preventDefault(); nudge(d); } };
@@ -725,7 +748,7 @@ mug.onTint = how => {
   mem.tint = false; save(); render();
   toast(how === 'stopped' ? 'The mug stopped heating by itself, so “Color while heating” is off now.' : 'The mug wouldn’t show a color while heating. It’s back to normal heating.');
 };
-mug.onFail = what => toast(`The mug didn’t ${what}. Move closer and try again.`);
+mug.onFail = (what, heard) => toast(heard ? `The mug answered but didn’t ${what}. Try again.` : `The mug didn’t ${what}. Move closer and try again.`);
 
 $('go').onclick = () => mug.start({ device: mug.error === 'not-a-mug' ? null : mug.device });
 $('alt').onclick = () => mug.stage !== 'idle' ? mug.leave() : mug.start({ all: !mug.device || mug.error === 'not-a-mug' });

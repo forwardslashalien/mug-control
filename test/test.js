@@ -6,7 +6,7 @@ const shots = process.argv[2];
 // Runs inside the page: a pretend navigator.bluetooth with a pretend mug behind it.
 function fakeMug() {
   const m = window.sim = {
-    s: { flags: 0x10, now: 23.88, target: 48.88, wait: 2, rgb: [0xFF, 0xD1, 0], music: 0x16, batt: 43, night: 0, heatL: 0, chargeL: 0 }, ai: 0, aiLeft: 2505600, both: 'no',
+    s: { flags: 0x10, now: 23.88, target: 48.88, wait: 2, rgb: [0xFF, 0xD1, 0], music: 0x16, batt: 43, night: 0, heatL: 0, chargeL: 0 }, ai: 0, aiLeft: 2505600, both: 'no', litLock: false,
     sent: [], ignore: 0, startResets: false, short: false, odd: false, mute: false, connects: 0, refuse: 0, busy: false, service: true, pick: 'ok',
   };
   const two = v => [Math.floor(v + 1e-6), Math.round((v - Math.floor(v + 1e-6)) * 100)];
@@ -23,7 +23,7 @@ function fakeMug() {
     if (op === 3) return say(status());
     if (op === 0x20) return say([0x20, 1, 0, 0, 0, m.aiLeft >> 16, m.aiLeft >> 8 & 255, m.aiLeft & 255]);
     if (m.ignore > 0) { m.ignore--; return; }
-    if (op === 4) s.target = b[1] + b[2] / 100;
+    if (op === 4 && !(m.litLock && s.night)) s.target = b[1] + b[2] / 100;
     if (op === 5) s.wait = b[1];
     if (op === 6) { if (b[1]) { s.flags |= 1; if (m.both === 'no' || m.both === 'late') s.night = 0; if (m.startResets) s.target = 54.44; } else s.flags &= ~0x0D; }
     if (op === 7) { s.rgb = [b[1], b[2], b[3]]; s.night = b[4]; if (b[4] && m.both !== 'yes') m.both === 'late' ? setTimeout(() => { s.flags &= ~1; }, 1300) : (s.flags &= ~1); }
@@ -77,7 +77,7 @@ function fakeMug() {
     } catch (e) { failed++; console.log('FAIL  ' + name + '\n      ' + e.message.split('\n').slice(0, 6).join('\n      ')); if (shots) await page.screenshot({ path: path.join(shots, 'fail-' + failed + '.png') }); }
     await ctx.close();
   }
-  const scrollWheel = (t, row) => t.page.evaluate(r => { document.getElementById('wheel').scrollTop = r * 54; }, row);
+  const scrollWheel = (t, row) => t.page.evaluate(r => { const w = document.getElementById('wheel'); w.dispatchEvent(new Event('touchstart')); w.scrollTop = r * 54; }, row);
 
   run('connects and shows what the mug reports', null, async t => {
     await t.shot('home'); await t.connect(); await t.say('Charging');
@@ -102,6 +102,10 @@ function fakeMug() {
   run('arrows change the target while heating, sent once', () => { sim.s.flags = 1; sim.s.target = 54.44; }, async t => {
     await t.connect(); for (let i = 0; i < 4; i++) await t.page.click('#up'); await t.page.waitForTimeout(800); await t.idle();
     assert.equal(await t.sent(), '043843'); assert.equal(await t.page.getAttribute('#wheel', 'aria-valuenow'), '134');
+  });
+  run('a wheel that stops short by itself never changes the target', () => { sim.s.flags = 1; sim.s.target = 60; }, async t => {
+    await t.connect(); await t.page.waitForTimeout(400); await t.page.evaluate(() => { wheel.scrollTop -= 130; }); await t.page.waitForTimeout(1300); await t.idle();
+    assert.equal(await t.sent(), ''); assert.equal(await t.page.evaluate(() => Math.round(wheel.scrollTop / 54)), 10);
   });
   run('stop turns AI-Heat and heating off', () => { sim.s.flags = 1; }, async t => {
     await t.connect(); await t.page.click('#power'); await t.say('Standby'); assert((await t.sent()).startsWith('1700 0600'));
@@ -144,6 +148,16 @@ function fakeMug() {
   for (const kind of ['no', 'late']) run('color while heating: a mug that refuses goes back to heating (' + kind + ')', kind === 'no' ? () => { sim.s.flags = 1; sim.s.target = 60; } : () => { sim.both = 'late'; sim.s.flags = 1; sim.s.target = 60; }, async t => {
     await t.connect(); await t.page.click('#tint'); await t.page.waitForSelector('#toast:not([hidden])', { timeout: 20000 }); assert.match(await t.page.textContent('#toast'), /wouldn’t show a color/); await t.idle(); await t.page.waitForTimeout(1500);
     assert.equal(await t.sim(() => [sim.s.flags & 1, sim.s.night, sim.s.target].join()), '1,0,60'); assert.equal(await on(t), 'false'); await t.say('Heating to 140°F');
+  });
+  for (const kind of ['yes', 'heatlast']) run('color while heating: changing the temperature when the light blocks it (' + kind + ')', kind === 'yes' ? () => { sim.both = 'yes'; sim.litLock = true; sim.s.flags = 1; sim.s.target = 60; } : () => { sim.both = 'heatlast'; sim.litLock = true; sim.s.flags = 1; sim.s.target = 60; }, async t => {
+    await t.connect(); await t.page.click('#tint'); await works(t); await t.idle(); await t.page.click(purple); await works(t); await t.idle(); await t.sim(() => { sim.sent.length = 0; });
+    await scrollWheel(t, 0); await t.page.waitForFunction(() => sim.s.target === 65.56, null, { timeout: 9000 }); await t.idle(); await t.say('Heating to 150°F');
+    assert.equal(await t.sim(tinted), '1,1,true'); assert.equal(await t.sim(() => sim.s.target), 65.56); assert.equal(await t.page.getAttribute('#wheel', 'aria-valuetext'), '150°F'); assert(await t.page.isHidden('#toast'));
+    await t.page.click('#down'); await t.page.waitForTimeout(1500); await t.page.click('#down'); await t.page.click('#down'); await t.page.waitForTimeout(900); await t.page.click('[aria-label="Green"]'); await t.idle();
+    assert.equal(await t.sim(() => [sim.s.flags & 1, sim.s.night, sim.s.target, sim.s.rgb[1] > 0 && !sim.s.rgb[2]].join()), '1,1,63.89,true'); assert(await t.page.isHidden('#toast'));
+  });
+  run('color while heating: a temperature picked during the attempt is kept', () => { sim.litLock = true; sim.s.flags = 1; sim.s.target = 60; }, async t => {
+    await t.connect(); await t.page.click('#tint'); await t.page.click('#up'); await t.page.waitForSelector('#toast:not([hidden])', { timeout: 20000 }); await t.idle(); await t.page.waitForTimeout(800); assert.equal(await t.sim(() => [sim.s.flags & 1, sim.s.night, sim.s.target].join()), '1,0,60.56');
   });
   run('color while heating: stop always wins', () => { sim.s.flags = 1; }, async t => {
     await t.connect(); await t.page.click('#tint'); await t.page.waitForTimeout(2100); await t.page.click('#power'); await t.idle(); await t.page.waitForTimeout(3000); assert.equal(await t.sim(() => sim.s.flags & 1), 0);
