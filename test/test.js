@@ -173,8 +173,22 @@ function fakeMug() {
     await t.connect(); await t.page.click('#dots'); await t.page.click('#menu [data-go=set]'); await t.page.click('#units [data-v=C]'); await t.page.click('#set [data-go=""]'); await t.page.waitForTimeout(1200);
     assert.equal(await t.sent(), ''); assert.equal(await t.page.getAttribute('#wheel', 'aria-valuetext'), '66°C');
   });
+  const leave = away => { Object.defineProperty(document, 'hidden', { value: away, configurable: true }); document.dispatchEvent(new Event('visibilitychange')); };
+  run('leaving the app and coming back restores the connection', () => { sim.s.flags = 1; }, async t => {
+    await t.connect(); await t.page.evaluate(leave, true); await t.sim(() => { sim.connects = 0; sim.dev.gatt.disconnect(); }); await t.page.waitForTimeout(3000);
+    assert.equal(await t.sim(() => sim.connects), 0, 'no tries while away'); await t.page.evaluate(leave, false);
+    await t.page.waitForFunction(() => __mug.stage === 'ready', null, { timeout: 5000 }); await t.say('Heating to 120°F');
+    assert.equal(await t.sim(() => sim.s.flags & 1), 1, 'still heating'); assert(!/0600|0601|^04| 04/.test(await t.sent()), 'nothing changed on the mug');
+  });
+  run('coming back to a connection that died silently', null, async t => {
+    await t.connect(); await t.page.evaluate(leave, true); await t.sim(() => { sim.mute = true; }); await t.page.waitForTimeout(500); await t.page.evaluate(leave, false);
+    await t.say('Reconnecting…'); await t.sim(() => { sim.mute = false; }); await t.page.waitForFunction(() => __mug.stage === 'ready', null, { timeout: 15000 });
+  });
+  run('disconnecting on purpose does not reconnect on return', null, async t => {
+    await t.connect(); await t.page.click('#back'); await t.page.evaluate(leave, true); await t.page.evaluate(leave, false); await t.page.waitForTimeout(1500); assert.equal(await t.sim(() => sim.dev.gatt.connected), false);
+  });
   run('reconnects by itself after a dropout', () => { sim.s.flags = 1; }, async t => {
-    await t.connect(); await t.sim(() => { sim.refuse = 1; sim.dev.gatt.disconnect(); }); await t.page.waitForSelector('#home:not([hidden])'); await t.page.waitForSelector('#ctl:not([hidden])', { timeout: 15000 });
+    await t.connect(); await t.sim(() => { sim.refuse = 1; sim.dev.gatt.disconnect(); }); await t.say('Reconnecting…'); assert(await t.page.isHidden('#home')); await t.shot('reconnecting'); await t.page.waitForFunction(() => __mug.stage === 'ready', null, { timeout: 15000 }); await t.say('Heating to 120°F');
     await t.sim(() => sim.sent.length = 0); await t.page.click('#power'); await t.idle(); assert.equal(await t.sim(() => sim.s.flags & 1), 0);
   });
   run('notices a mug that goes silent, then offers to reconnect', null, async t => {
@@ -195,7 +209,7 @@ function fakeMug() {
   run('disconnect', null, async t => { await t.connect(); await t.page.click('#back'); await t.say('S6-PLUS-0000'); assert.equal(await t.sim(() => sim.dev.gatt.connected), false); });
   run('Safari on iPhone points to Bluefy', null, async t => { await t.say('Open this page in Bluefy'); assert(await t.page.isVisible('#bluefy')); await t.shot('safari'); }, { bt: false });
 
-  await Promise.all(Array.from({ length: 6 }, async () => { while (jobs.length) await jobs.shift()(); }));
+  await Promise.all(Array.from({ length: 10 }, async () => { while (jobs.length) await jobs.shift()(); }));
   await browser.close();
   console.log(failed ? failed + ' failed' : 'All passed'); process.exit(failed ? 1 : 0);
 })();

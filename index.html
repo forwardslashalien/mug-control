@@ -38,6 +38,7 @@ button:disabled{cursor:default}
 #batt{display:flex;align-items:center;gap:8px;flex:none;font-size:15px;font-variant-numeric:tabular-nums}
 #batt svg{width:30px;height:16px}
 .card{background:var(--card);border:1px solid var(--edge);border-radius:18px;padding:16px;margin-bottom:13px}
+.card[inert]{opacity:.45}
 .card h2{font-size:18px;line-height:1.3;display:flex;align-items:center}
 .card .top{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .sub{font-size:14px;color:#dcdcdc}
@@ -329,7 +330,7 @@ class Mug {
 
   // device: reconnect to that one. Otherwise the browser shows its list of mugs (all: of everything nearby).
   async start({ all = false, device = null } = {}) {
-    const run = this.run = {};
+    const run = this.run = {}; this.resuming = false;
     this.reset(); this.device = device; this.set('searching');
     try {
       const d = device || await this.radio.find(all);
@@ -352,18 +353,32 @@ class Mug {
     this.set('ready'); this.poll();
     this.tx(CMD.aiLeft).catch(() => {});
   }
-  leave() { this.run = null; this.radio.close(); this.reset(); this.set('idle'); }
+  leave() { this.run = null; this.resuming = false; this.radio.close(); this.reset(); this.set('idle'); }
   async lost(why) {
     if (this.stage !== 'ready') return;
     this.note(why || 'Connection lost');
-    const run = this.run; this.reset();
+    this.last = this.status; this.reset(); await this.retry();
+  }
+  // Up to 4 tries, counted only while the app is on screen: iPhones pause Bluetooth in the background.
+  async retry() {
+    const run = this.run = {}; this.resuming = true;
     for (let n = 1; n <= 4; n++) {
-      this.set('reconnecting'); await sleep(1000 * n);
+      this.set('reconnecting'); await sleep(n === 1 ? 300 : 1000 * n);
+      while (document.hidden && run === this.run) await sleep(500);
       if (run !== this.run) return;
-      try { await this.link(); return; } catch (e) { this.note(e.message); }
+      try { await this.link(); if (run === this.run) { this.resuming = false; this.onChange?.(); } return; } catch (e) { this.note(e?.message || String(e)); }
       if (run !== this.run) return;
     }
-    this.set('idle', 'lost');
+    this.resuming = false; this.set('idle', 'lost');
+  }
+  // Back on screen: check the connection right away and restore it if it went.
+  async back() {
+    if (this.stage === 'idle' && this.error === 'lost' && this.device) return this.retry();
+    if (this.stage !== 'ready' || this.current) return;
+    const run = this.run;
+    if (await this.read() || run !== this.run || this.stage !== 'ready') return;
+    if (await this.read() || run !== this.run || this.stage !== 'ready') return;
+    this.radio.close(); this.lost('No answer after coming back');
   }
 
   // Only one Bluetooth write may be in flight at a time.
@@ -537,11 +552,13 @@ const canBluetooth = () => !!navigator.bluetooth;
 const iPhone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 
 function render() {
-  const s = mug.status, live = mug.stage === 'ready' && s, view = page || (live ? 'ctl' : 'home');
+  const live = mug.stage === 'ready' && mug.status, s = live ? mug.status : mug.last, held = !live && mug.resuming && s;   // held: keep the last screen while reconnecting
+  const view = page || (live || held ? 'ctl' : 'home');
+  document.querySelectorAll('#ctl .card').forEach(c => c.inert = !!held);
   for (const v of ['home', 'ctl', 'set', 'info']) $(v).hidden = v !== view;
   if (document.body.dataset.view !== view) { document.body.dataset.view = view; document.querySelector('[name=theme-color]').content = view === 'ctl' ? '#282828' : '#fb3454'; scrollTo(0, 0); if (view === 'ctl') wheelTo(shown()); }
   if (view === 'home') renderHome();
-  if (view === 'ctl') renderMug(s, mug.want);
+  if (view === 'ctl') renderMug(s, held ? {} : mug.want, held);
   if (view === 'set') { press($('units'), mem.unit); $('waitrow').hidden = !live; if (live) press($('wait'), mug.want.wait ?? s.wait); }
   if (view === 'info') renderInfo();
 }
@@ -564,8 +581,8 @@ function renderHome() {
   }
 }
 
-const shown = () => Math.round(toU(clampC(goal ?? mug.want.target ?? mug.status?.target ?? MIN_C)));
-function renderMug(s, w) {
+const shown = () => Math.round(toU(clampC(goal ?? mug.want.target ?? (mug.status || mug.last)?.target ?? MIN_C)));
+function renderMug(s, w, held) {
   const on = w.on ?? s.on, night = w.night ?? s.night, music = w.music !== undefined ? w.music : s.music, ai = mug.ai;
   text('now', String(Math.round(toU(s.now)))); text('unit', '°' + mem.unit);
   $('unit').setAttribute('x', 150 + $('now').textContent.length * 24 + 4);
@@ -573,7 +590,8 @@ function renderMug(s, w) {
   $('led').setAttribute('fill', night ? `rgb(${rgb(Math.max(60, mem.lum))})` : music !== null ? 'url(#rain)' : on ? '#ff2a1f' : s.charging ? '#00d423' : '#3a3a3c');
 
   let a, b = '';
-  if (w.on === true && !s.on) a = 'Starting…';
+  if (held) a = 'Reconnecting…';
+  else if (w.on === true && !s.on) a = 'Starting…';
   else if (w.on === false && s.on) a = 'Stopping…';
   else if (s.on && s.empty) { a = ai ? 'Waiting for a drink' : 'The mug is empty'; b = ai ? 'AI-Heat starts when you pour.' : 'Heating stops in a few seconds.'; }
   else if (mug.stoppedEmpty) { a = 'Stopped: the mug was empty'; b = 'Pour a drink, then turn it on again.'; }
@@ -650,7 +668,7 @@ mug.onChange = () => {
     mug.synced = true; goal = null; const c = hueOf(mug.status.rgb);
     if (c) { mem.white = c.white; if (Math.abs(mem.hue - c.h) > 2) mem.hue = c.h; mem.lum = c.lum; $('hue').value = mem.hue; $('lum').value = mem.lum; }
   }
-  if (mug.stage !== 'ready') mug.synced = false;
+  if (mug.stage !== 'ready' && !mug.resuming) mug.synced = false;
   if (mem.ai !== mug.ai) { mem.ai = mug.ai; save(); }
   render();
 };
@@ -699,7 +717,7 @@ $('copy').onclick = async () => {
   const all = facts().map(r => r.join(': ')).join('\n') + '\n\n' + mug.log.join('\n');
   try { await navigator.clipboard.writeText(all); toast('Device info and log copied.'); } catch { toast('Couldn’t copy. Open the log and select the text.'); }
 };
-document.addEventListener('visibilitychange', () => { if (!document.hidden && mug.stage === 'ready' && !mug.current) mug.read(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) mug.back(); });
 
 drawWheel(); render();
 setTimeout(render, 1000);                                          // some browsers add Bluetooth just after the page loads
