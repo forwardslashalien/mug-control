@@ -196,7 +196,7 @@ function fakeMug() {
     await t.connect(); await t.page.click('#dots'); await t.page.click('#menu [data-go=set]'); await t.page.click('#wait [data-v="4"]'); await t.idle(); assert.equal(await t.sim(() => sim.s.wait), 4);
     await t.page.click('#units [data-v=C]'); await t.shot('settings'); await t.page.click('#set [data-go=""]');
     assert.equal(await t.page.textContent('#now'), '24'); assert.equal(await t.page.getAttribute('#wheel', 'aria-valuetext'), '49°C');
-    await t.page.click('#dots'); await t.page.click('#menu [data-go=info]'); await t.page.click('#logbox summary'); await t.shot('info');
+    await t.page.click('#dots'); await t.page.click('#menu [data-go=info]'); await t.page.click('#logbox summary'); await t.page.waitForFunction(() => log.textContent); await t.shot('info');
     assert.match(await t.page.textContent('#facts'), /S6-PLUS-0000.*1\.0\.53.*1\.0\.1/); assert.match(await t.page.textContent('#log'), /< 03 01 10/);
   });
   run('opening other pages or switching units never changes the target', () => { sim.s.flags = 1; sim.s.target = 54.44; }, async t => {
