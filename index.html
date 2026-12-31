@@ -1,0 +1,709 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#282828">
+<title>Mug control</title>
+<style>
+:root{--red:#fb3454;--blue:#2ea3dc;--card:#0a0a0a;--edge:#4b4b4b;--dim:#9b9b9b}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;min-height:100vh;font:16px/1.45 -apple-system,system-ui,Roboto,"Segoe UI",sans-serif;-webkit-tap-highlight-color:transparent;overflow-x:hidden}
+body[data-view=ctl]{background:#282828;color:#fff;color-scheme:dark}
+body:not([data-view=ctl]){background:#f1f1f1;color:#17181b;color-scheme:light}
+p,h1,h2{margin:0;font-weight:400}
+button,input{font:inherit;color:inherit}
+button{border:0;background:none;padding:0;cursor:pointer;touch-action:manipulation}
+button:disabled{cursor:default}
+:focus-visible{outline:3px solid #7cc4ff;outline-offset:2px}
+.view{max-width:480px;margin:0 auto}
+.bar{display:grid;grid-template-columns:48px 1fr 48px;align-items:center;height:56px;position:relative;z-index:2}
+.bar h1{font-size:20px;text-align:center;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.bar button{width:48px;height:48px;display:grid;place-items:center}
+.bar svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+
+/* Mug control: the dark screen */
+#ctl{padding:0 12px 28px;position:relative}
+#rings{position:absolute;inset:0 0 auto;height:440px;overflow:hidden;pointer-events:none}
+#rings i{position:absolute;left:50%;top:190px;border-radius:50%;transform:translate(-50%,-50%);background:linear-gradient(#ffffff05,#ffffff24);box-shadow:0 2px 8px #0004}
+#ctl>*:not(#rings){position:relative}
+#pic{display:block;width:72%;max-width:300px;margin:6px auto 0;transform:translateX(4%)}
+#pic text{fill:#fff;font-weight:300;font-variant-numeric:tabular-nums}
+#led{transition:fill .5s}
+#state{display:flex;justify-content:space-between;align-items:center;gap:16px;padding:20px 16px 12px;min-height:66px}
+#say{font-size:18px;line-height:1.3}
+#more{font-size:14px;color:#d8d8d8}
+#batt{display:flex;align-items:center;gap:8px;flex:none;font-size:15px;font-variant-numeric:tabular-nums}
+#batt svg{width:30px;height:16px}
+.card{background:var(--card);border:1px solid var(--edge);border-radius:18px;padding:16px;margin-bottom:13px}
+.card h2{font-size:18px;line-height:1.3;display:flex;align-items:center}
+.card .top{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.sub{font-size:14px;color:#dcdcdc}
+.help{width:44px;height:44px;display:grid;place-items:center;margin:-10px 0}
+.help::before{content:"?";width:17px;height:17px;border:1px solid #cfcfcf;border-radius:50%;font-size:11px;line-height:16px;text-align:center}
+.tip{font-size:15px;color:#cfcfcf;margin-top:8px}
+#target{display:grid;grid-template-columns:minmax(0,1fr) minmax(120px,38%) 52px;gap:12px;align-items:center;padding-block:4px}
+#pick{display:grid;justify-items:center}
+#pick button{width:100%;height:34px;display:grid;place-items:center;color:#8a8a8a}
+#pick button:disabled{opacity:.3}
+#pick button::before{content:"";border:9px solid transparent;border-top:0;border-bottom:10px solid}
+#pick #down::before{transform:scaleY(-1)}
+#wheel{width:100%;height:56px;overflow-y:scroll;scroll-snap-type:y mandatory;overscroll-behavior:contain;scrollbar-width:none;border-block:1px solid #bdbdbd;border-radius:3px;background:#000;font-size:22px;font-weight:700;color:#7d7d7d}
+#wheel::-webkit-scrollbar{display:none}
+#wheel div{height:54px;display:grid;place-items:center;scroll-snap-align:center;scroll-snap-stop:normal}
+.on #wheel{color:#fff}
+#power{width:52px;height:52px;border-radius:50%;background:var(--blue);display:grid;place-items:center}
+.on #power{background:var(--red)}
+#power svg{width:30px;height:30px;fill:none;stroke:#fff;stroke-width:2.4;stroke-linecap:round}
+.sw{flex:none;display:grid;grid-template-columns:1fr 1fr;align-items:center;width:92px;height:44px;border:1.5px solid #4b4b4b;border-radius:22px;padding:4px;font-size:13px;color:#fff;position:relative}
+.sw:disabled{opacity:.4}
+.sw span{position:relative;text-align:center}
+.sw::before{content:"";position:absolute;inset:4px auto 4px 4px;width:41px;border-radius:17px;background:#333;transition:transform .2s,background-color .2s}
+.sw[aria-checked=true]::before{transform:translateX(40px);background:var(--blue)}
+#modes{display:grid;grid-template-columns:repeat(3,1fr);gap:16px 8px;margin-top:14px}
+#modes button{display:grid;justify-items:center;gap:6px;font-size:14px;color:#8d8d8d}
+#modes i{width:58px;height:58px;border-radius:9px;border:1px solid #555;display:grid;place-items:center;filter:grayscale(1) brightness(.42)}
+#modes i::before{content:"";width:28px;height:28px;border-radius:50%;border:1.5px solid #fff;background:#0005}
+#modes.live button{color:#fff}
+#modes.live i{filter:none}
+#modes [aria-pressed=true] i{outline:2.5px solid #fff;outline-offset:2px}
+#modes [aria-pressed=true] i::before{background:#fff}
+#nightbtn{display:grid;place-items:center;width:92px;height:46px;border-radius:23px;background:#242424;margin:14px auto 0}
+#nightbtn svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+#nightbtn[aria-pressed=true]{background:#fff;color:#111}
+#dots8{display:grid;grid-template-columns:repeat(8,1fr);margin-top:12px}
+#dots8 button{height:48px;display:grid;place-items:center}
+#dots8 i{width:30px;height:30px;border-radius:50%;box-shadow:inset 0 0 0 1px #fff3}
+#dots8 [aria-pressed=true] i{outline:2.5px solid #fff;outline-offset:3px}
+.line{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:10px}
+#tune{margin-top:8px;display:grid;gap:4px}
+#tune label{font-size:14px;color:#dcdcdc}
+input[type=range]{-webkit-appearance:none;appearance:none;width:100%;height:40px;margin:0;background:none;cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:10px;border-radius:5px;background:var(--t)}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:28px;height:28px;margin-top:-9px;border-radius:50%;background:#fff;box-shadow:0 1px 4px #0008}
+#hue{--t:linear-gradient(90deg,red,#ff0,#0f0,#0ff,#00f,#f0f,red)}
+#lum{--t:linear-gradient(90deg,#222,var(--pick,#fff))}
+
+#menu{position:absolute!important;right:14px;top:52px;z-index:4;background:#fff;color:#17181b;border-radius:12px;box-shadow:0 8px 30px #000a;overflow:hidden;display:grid}
+#menu button{height:50px;padding:0 24px 0 18px;text-align:left}
+#menu button+button{border-top:1px solid #e3e3e3}
+
+/* Red-header pages: connect, settings, device info */
+.red{background:var(--red);color:#fff}
+.red .bar{max-width:480px;margin:0 auto}
+.page{padding:12px 16px 28px}
+.white{background:#fff;border-radius:18px;padding:2px 14px;margin-bottom:14px}
+.li{display:flex;align-items:center;justify-content:space-between;gap:14px;min-height:56px;padding:8px 0}
+.li+.li{border-top:1px solid #dedede}
+.li>:last-child{color:#5f6166;text-align:right;overflow-wrap:anywhere}
+.li small{display:block;font-size:14px;color:#5f6166;text-align:left}
+.seg{display:flex;flex:none;background:#ededee;border-radius:10px;padding:3px}
+.seg button{height:42px;padding:0 14px;border-radius:8px;color:#17181b;white-space:nowrap}
+.seg [aria-pressed=true]{background:var(--red);color:#fff;font-weight:600}
+#mugrow{display:grid;grid-template-columns:64px 1fr;gap:4px 14px;align-items:center;padding:18px 0}
+#mugrow svg{width:64px}
+#mugrow b{font-size:19px;font-weight:600;display:block;line-height:1.3}
+#mugrow p{color:#54565c;font-size:15px}
+#go{height:48px;width:100%;border:1.5px solid var(--red);border-radius:10px;color:#d3183a;font-weight:600;margin-bottom:14px}
+#go:disabled{border-color:#c9c9c9;color:#66686d}
+.link{display:block;margin:0 auto 14px;min-height:44px;color:#c41637;text-align:center}
+.link a,a.link{color:#c41637}
+.steps{margin:0;padding:12px 0 14px 22px;color:#3c3e43}
+.steps li{padding:3px 0}
+#copy{display:block;margin:20px auto 0;width:200px;height:48px;border-radius:24px;background:#e3e4e6;color:#c41637;font-size:17px}
+summary{min-height:56px;display:flex;align-items:center;justify-content:space-between;cursor:pointer;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary::after{content:"";width:9px;height:9px;border:solid #77797e;border-width:0 1.8px 1.8px 0;transform:rotate(45deg);margin-right:4px}
+#log{font:12px/1.5 ui-monospace,Menlo,Consolas,monospace;margin:0 0 14px;max-height:300px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;color:#3c3e43}
+#toast{position:fixed;inset:auto 16px 24px;max-width:448px;margin:auto;background:#fff;color:#17181b;border-radius:14px;padding:14px 16px;z-index:9;box-shadow:0 6px 30px #0009}
+@media(max-width:350px){#target{grid-template-columns:minmax(0,1fr) 104px 48px;gap:8px}.card h2{font-size:16px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body data-view="home">
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>
+  <linearGradient id="gb"><stop offset="0" stop-color="#3a3a3b"/><stop offset=".12" stop-color="#1b1b1c"/><stop offset=".45" stop-color="#101011"/><stop offset=".8" stop-color="#262627"/><stop offset="1" stop-color="#4a4a4c"/></linearGradient>
+  <linearGradient id="gs"><stop offset="0" stop-color="#2c2c2d"/><stop offset=".5" stop-color="#0e0e0f"/><stop offset="1" stop-color="#303032"/></linearGradient>
+  <linearGradient id="rain"><stop offset="0" stop-color="#d8408c"/><stop offset=".2" stop-color="#f0483e"/><stop offset=".42" stop-color="#e8d24a"/><stop offset=".6" stop-color="#5fce7a"/><stop offset=".8" stop-color="#5b7bea"/><stop offset="1" stop-color="#a050c8"/></linearGradient>
+  <linearGradient id="sheen" x2="0" y2="1"><stop offset="0" stop-color="#0008"/><stop offset=".55" stop-color="#0000"/><stop offset="1" stop-color="#fff6"/></linearGradient>
+  <symbol id="mugshape" viewBox="0 0 340 292">
+    <path d="M262 40h38q30 0 30 30v104q0 24-24 26l-44 5" transform="translate(-4)" fill="none" stroke="#1d1d1e" stroke-width="9"/>
+    <path d="M262 37h38q32 0 32 33" transform="translate(-4)" fill="none" stroke="#5a5a5c" stroke-width="1.5"/>
+    <path d="M46 4h217v180q0 14-3 26H50q-4-12-4-26z" fill="url(#gb)"/><path d="M46 4h217v2H46z" fill="#5d5d60"/>
+  </symbol>
+</defs></svg>
+
+<!-- Connect -->
+<div id="home">
+  <header class="red"><div class="bar"><span></span><h1>My mug</h1><span></span></div></header>
+  <main class="view page">
+    <div class="white">
+      <div id="mugrow">
+        <svg viewBox="0 0 340 292" aria-hidden="true"><use href="#mugshape" width="340" height="292"/><path d="M52 212h206q-4 20-16 32H70q-14-12-18-32z" fill="#77787c"/><path d="M0 244h312q-10 26-34 38H34Q10 270 0 244z" fill="url(#gs)"/></svg>
+        <div role="status"><b id="htitle">S6 Plus</b><p id="htext"></p></div>
+      </div>
+      <button id="go">Connect</button>
+      <button id="alt" class="link" hidden></button>
+      <a id="bluefy" class="link" href="https://apps.apple.com/app/id1492822055" hidden>Get Bluefy from the App Store</a>
+    </div>
+    <div class="white" id="tips"><ol class="steps">
+      <li>Turn the mug on: hold the button underneath for 3 seconds.</li>
+      <li>Close the VSITOO app. The mug only talks to one app at a time.</li>
+      <li>Tap Connect and pick the name that starts with S6-PLUS.</li></ol></div>
+    <button class="link" data-go="info">Device info and Bluetooth log</button>
+  </main>
+</div>
+
+<!-- Mug control -->
+<main id="ctl" class="view" hidden>
+  <div id="rings" aria-hidden="true"><i style="width:460px;height:460px"></i><i style="width:394px;height:394px"></i><i style="width:338px;height:338px"></i><i style="width:282px;height:282px"></i><i style="width:226px;height:226px"></i></div>
+  <header class="bar"><button id="back" aria-label="Disconnect"><svg viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8"/></svg></button><h1>S6 Plus</h1><button id="dots" aria-label="Menu" aria-expanded="false"><svg viewBox="0 0 24 24" style="fill:currentColor;stroke:none"><circle cx="12" cy="4.5" r="2"/><circle cx="12" cy="12" r="2"/><circle cx="12" cy="19.5" r="2"/></svg></button></header>
+  <div id="menu" hidden><button data-go="set">Settings</button><button data-go="info">Device info</button></div>
+  <svg id="pic" viewBox="0 0 340 292" role="img" aria-labelledby="pict"><title id="pict">Your mug</title>
+    <use href="#mugshape" width="340" height="292"/>
+    <path id="led" d="M52 212h206q-4 20-16 32H70q-14-12-18-32z" fill="#3a3a3c"/><path d="M52 212h206q-4 20-16 32H70q-14-12-18-32z" fill="url(#sheen)"/>
+    <path d="M0 244h312q-10 26-34 38H34Q10 270 0 244z" fill="url(#gs)"/><path d="M0 243h312v3H0z" fill="#4c4c4e"/><path d="M8 254h296M15 261h282M23 268h266" stroke="#3a3a3c" stroke-width="1"/>
+    <text id="now" x="150" y="146" font-size="86" text-anchor="middle"></text><text id="unit" y="108" font-size="38"></text>
+  </svg>
+  <div id="state"><div role="status"><p id="say"></p><p id="more" hidden></p></div>
+    <div id="batt"><span id="pct"></span><svg viewBox="0 0 30 16" aria-hidden="true"><rect x="1" y="1" width="24" height="14" rx="2" fill="none" stroke="#fff" stroke-width="1.8"/><path d="M27 5h2v6h-2z" fill="#fff"/><g id="cells" fill="#fff"><path d="M4 4h3.6v8H4z"/><path d="M8.8 4h3.6v8H8.8z"/><path d="M13.6 4h3.6v8h-3.6z"/><path d="M18.4 4H22v8h-3.6z"/></g></svg></div></div>
+
+  <section class="card" id="target"><h2 id="tl">Target<br>Temperature</h2>
+    <div id="pick"><button id="up" aria-label="Hotter"></button>
+      <div id="wheel" role="spinbutton" tabindex="0" aria-labelledby="tl"></div>
+      <button id="down" aria-label="Cooler"></button></div>
+    <button id="power"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8M7 5.6a8 8 0 1 0 10 0"/></svg></button></section>
+
+  <section class="card"><div class="top"><div><h2>Music Mode<button class="help" aria-label="About Music Mode" aria-expanded="false" aria-controls="t1"></button></h2><p class="sub" id="mname"></p></div>
+    <button class="sw" id="music" role="switch" aria-label="Music Mode"><span aria-hidden="true">OFF</span><span aria-hidden="true">ON</span></button></div>
+    <p class="tip" id="t1" hidden>The mug’s light flickers to the music around it. Each mode is a different style.</p>
+    <div id="modes"></div></section>
+
+  <section class="card"><h2>Night Light Mode<button class="help" aria-label="About Night Light Mode" aria-expanded="false" aria-controls="t2"></button></h2>
+    <p class="tip" id="t2" hidden>Turns the mug into a lamp. Tap a color to switch it on. The mug can’t heat while the night light is on.</p>
+    <button id="nightbtn" aria-label="Night light"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 17.5c0-2-3.5-3.4-3.5-7.5a7 7 0 0 1 14 0c0 4.1-3.5 5.5-3.5 7.5zM9 21h6"/><path d="M12.5 6.5a3.6 3.6 0 1 0 2.7 5.3 3.2 3.2 0 0 1-2.7-5.3z"/></svg></button>
+    <div id="dots8"></div>
+    <p class="tip" id="nstop" style="text-align:center">Turning this on stops the heating.</p>
+    <div id="tune"><label for="hue">Color</label><input id="hue" type="range" min="0" max="359"><label for="lum">Brightness</label><input id="lum" type="range" min="10" max="100" step="5"></div></section>
+
+  <section class="card"><h2>Status Lights<button class="help" aria-label="About Status Lights" aria-expanded="false" aria-controls="t4"></button></h2>
+    <p class="tip" id="t4" hidden>Changes how the mug lights up by itself while it heats and while it charges.</p>
+    <div class="line"><span>Heating light</span><button class="sw" id="heatl" role="switch" aria-label="Heating light"><span aria-hidden="true">OFF</span><span aria-hidden="true">ON</span></button></div>
+    <div class="line"><span>Charging light</span><button class="sw" id="chargel" role="switch" aria-label="Charging light"><span aria-hidden="true">OFF</span><span aria-hidden="true">ON</span></button></div></section>
+
+  <section class="card"><div class="top"><div><h2>AI-Heat<button class="help" aria-label="About AI-Heat" aria-expanded="false" aria-controls="t3"></button></h2><p class="sub" id="ainame"></p></div>
+    <button class="sw" id="ai" role="switch" aria-label="AI-Heat"><span aria-hidden="true">OFF</span><span aria-hidden="true">ON</span></button></div>
+    <p class="tip" id="t3" hidden>The mug starts heating by itself when you pour a drink. VSITOO limits how long you can use this, and the mug keeps count of the time left.</p></section>
+</main>
+
+<!-- Settings -->
+<div id="set" hidden>
+  <header class="red"><div class="bar"><button data-go="" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8"/></svg></button><h1>Settings</h1><span></span></div></header>
+  <main class="view page"><div class="white">
+    <div class="li"><span>Temperature unit</span><div class="seg" id="units"><button data-v="F" aria-label="Fahrenheit">°F</button><button data-v="C" aria-label="Celsius">°C</button></div></div>
+    <div class="li" id="waitrow"><span>Auto Sleep<small>The mug turns itself off, even if your phone is away.</small></span><div class="seg" id="wait"><button data-v="2">2 hours</button><button data-v="4">4 hours</button></div></div>
+  </div></main>
+</div>
+
+<!-- Device info -->
+<div id="info" hidden>
+  <header class="red"><div class="bar"><button data-go="" aria-label="Back"><svg viewBox="0 0 24 24"><path d="M15 4l-8 8 8 8"/></svg></button><h1>Device Info</h1><span></span></div></header>
+  <main class="view page"><div class="white" id="facts"></div>
+    <div class="white"><details id="logbox"><summary>Bluetooth log</summary><pre id="log" tabindex="0"></pre></details></div>
+    <button id="copy">COPY</button></main>
+</div>
+<div id="toast" role="alert" hidden></div>
+
+<script>
+{
+'use strict';
+const $ = id => document.getElementById(id);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+
+/* ---------- S6 Plus protocol ---------- */
+const UUID = {
+  service: 'a3000000-0000-0000-0000-000000000000',
+  write:   'a3010000-0000-0000-0000-000000000000',
+  notify:  'a3020000-0000-0000-0000-000000000000',
+};
+const MIN_C = (120 - 32) / 1.8, MAX_C = (150 - 32) / 1.8;   // the mug's own range, 120-150 °F
+const clampC = c => Math.min(MAX_C, Math.max(MIN_C, c));
+const CMD = {
+  version: [0x02],
+  status:  [0x03],
+  target:  c => { const h = Math.round(clampC(c) * 100); return [0x04, Math.floor(h / 100), h % 100]; },
+  wait:    h => [0x05, h === 4 ? 4 : 2],
+  heat:    on => [0x06, on ? 1 : 0],
+  night:   (rgb, on) => [0x07, ...rgb, on ? 1 : 0],
+  music:   m => [0x09, m === null ? 0x16 : m],
+  heatLight:   on => [0x0B, on ? 1 : 0],
+  chargeLight: on => [0x0C, on ? 1 : 0],
+  aiHeat:  on => [0x17, on ? 1 : 0],
+  aiLeft:  [0x20],
+};
+const hex = b => Array.from(b, x => x.toString(16).padStart(2, '0')).join(' ').toUpperCase();
+
+function parseStatus(b) {
+  if (b[0] !== 0x03 || b.length < 18) return null;
+  const s = {
+    on: !!(b[2] & 0x01),
+    empty: !!(b[2] & 0x0C),            // 0x04 empty warning, 0x08 mug cut its own heat after it
+    charging: !!(b[2] & 0x10),
+    now: b[3] + b[4] / 100,
+    target: b[5] + b[6] / 100,
+    wait: b[7],
+    rgb: [b[8], b[9], b[10]],
+    music: b[11] <= 5 ? b[11] : null,
+    battery: b[12],
+    mv: b[16] << 8 | b[17],
+    heatLight: b.length > 18 ? b[18] === 1 : null,
+    chargeLight: b.length > 19 ? b[19] === 1 : null,
+    night: b[20] === 1,
+  };
+  // Other VSITOO models share these UUIDs but order the bytes differently.
+  const sane = b[4] < 100 && b[6] < 100 && s.now <= 105 && s.target >= 20 && s.target <= 80 && s.battery <= 100;
+  return sane ? s : null;
+}
+
+/* ---------- Bluetooth ---------- */
+class Radio {
+  async find(all) {
+    const opts = all ? { acceptAllDevices: true }
+      : { filters: [{ namePrefix: 'S6' }, { namePrefix: 'VSITOO' }, { services: [UUID.service] }] };
+    try {
+      const dev = await navigator.bluetooth.requestDevice({ ...opts, optionalServices: [UUID.service] });
+      return dev && { name: dev.name || 'S6 Plus', dev };
+    } catch (e) { if (e?.name === 'NotFoundError' || /cancel/i.test(e?.message || e)) return null; throw e; }
+  }
+  async connect({ dev }) {
+    if (this.dev !== dev) {
+      this.dev = dev;
+      dev.addEventListener('gattserverdisconnected', () => { const was = this.open; this.open = false; if (was) this.onClose?.('Mug disconnected'); });
+    }
+    let limit;
+    const late = new Promise((_, no) => { limit = setTimeout(() => no(new Error('no-answer')), 15000); });
+    try { await Promise.race([this.setUp(dev), late]); this.open = true; }
+    catch (e) { dev.gatt.disconnect(); throw e; }
+    finally { clearTimeout(limit); }
+  }
+  async setUp(dev) {
+    const gatt = await dev.gatt.connect();
+    const svc = await gatt.getPrimaryService(UUID.service).catch(() => { throw new Error('not-a-mug'); });
+    this.tx = await svc.getCharacteristic(UUID.write);
+    const rx = await svc.getCharacteristic(UUID.notify);
+    if (this.rx !== rx) {
+      this.rx = rx;
+      rx.addEventListener('characteristicvaluechanged', e => {
+        const v = e.target.value; if (this.rx === rx) this.onData?.(new Uint8Array(v.buffer, v.byteOffset, v.byteLength).slice());
+      });
+    }
+    await rx.startNotifications();
+  }
+  write(bytes) {
+    const c = this.tx, v = Uint8Array.from(bytes);
+    if (!c.writeValueWithResponse) return c.writeValue(v);         // older Bluetooth browsers
+    return c.properties?.write === false ? c.writeValueWithoutResponse(v) : c.writeValueWithResponse(v);
+  }
+  close() { this.open = false; try { this.dev?.gatt.disconnect(); } catch {} }
+}
+
+/* ---------- The mug: a queue of commands, each confirmed by reading the mug back ---------- */
+class Mug {
+  constructor(radio) {
+    this.radio = radio; this.stage = 'idle'; this.log = []; this.ai = false; this.reset();
+    radio.onData = b => this.receive(b);
+    radio.onClose = why => this.lost(why);
+  }
+  reset() {
+    this.epoch = (this.epoch || 0) + 1;                          // anything still running for the old connection gives up
+    this.status = null; this.info = null; this.aiLeft = null; this.want = {}; this.queue = []; this.current = null;
+    this.waiters = []; this.chain = Promise.resolve(); this.emptySince = 0; this.odd = 0; this.misses = 0;
+    clearTimeout(this.timer);
+  }
+  note(m) { this.log.push(new Date().toTimeString().slice(0, 8) + '  ' + m); if (this.log.length > 300) this.log.shift(); }
+  set(stage, error) { this.stage = stage; this.error = error || null; if (error) this.note(error); this.onChange?.(); }
+
+  // device: reconnect to that one. Otherwise the browser shows its list of mugs (all: of everything nearby).
+  async start({ all = false, device = null } = {}) {
+    const run = this.run = {};
+    this.reset(); this.device = device; this.set('searching');
+    try {
+      const d = device || await this.radio.find(all);
+      if (run !== this.run) return;
+      if (!d) return this.set('idle', 'none-found');
+      this.device = d; await this.link();
+    } catch (e) { if (run === this.run) this.set('idle', e?.message || String(e)); }
+  }
+  async link() {
+    const run = this.run;
+    this.set('connecting'); this.note('Connecting to ' + this.device.name);
+    await this.radio.connect(this.device);
+    if (run !== this.run) return;
+    await sleep(500);
+    this.tx(CMD.version).catch(() => {});
+    await sleep(200);
+    for (let i = 0; i < 5 && !this.status; i++) { await this.read(); if (run !== this.run) return; }
+    if (!this.status) { this.radio.close(); throw new Error(this.odd ? 'unknown-format' : 'no-answer'); }
+    this.ai = this.ai && this.status.on;                         // the mug doesn't report AI-Heat, so remember it
+    this.set('ready'); this.poll();
+    this.tx(CMD.aiLeft).catch(() => {});
+  }
+  leave() { this.run = null; this.radio.close(); this.reset(); this.set('idle'); }
+  async lost(why) {
+    if (this.stage !== 'ready') return;
+    this.note(why || 'Connection lost');
+    const run = this.run; this.reset();
+    for (let n = 1; n <= 4; n++) {
+      this.set('reconnecting'); await sleep(1000 * n);
+      if (run !== this.run) return;
+      try { await this.link(); return; } catch (e) { this.note(e.message); }
+      if (run !== this.run) return;
+    }
+    this.set('idle', 'lost');
+  }
+
+  // Only one Bluetooth write may be in flight at a time.
+  tx(bytes) {
+    const p = this.chain.then(() => { this.note('> ' + hex(bytes)); return this.radio.write(bytes); });
+    this.chain = p.catch(e => this.note(e.message));
+    return p;
+  }
+  read() {
+    return new Promise(done => {
+      const w = s => { clearTimeout(t); this.waiters = this.waiters.filter(x => x !== w); done(s); };
+      const t = setTimeout(() => w(null), 1500);
+      this.waiters.push(w);
+      this.tx(CMD.status).catch(() => w(null));
+    });
+  }
+  receive(b) {
+    this.note('< ' + hex(b));
+    if (b[0] === 0x02 && b.length >= 8) { this.info = { fw: b.slice(2, 5).join('.'), hw: b.slice(5, 8).join('.') }; this.onChange?.(); return; }
+    if (b[0] === 0x20 && b.length >= 8) { this.aiLeft = b[5] << 16 | b[6] << 8 | b[7]; this.onChange?.(); return; }
+    if (b[0] !== 0x03 || b.length < 9) return;
+    const s = parseStatus(b);
+    if (!s) { this.odd++; return; }
+    this.status = s; this.misses = 0;
+    this.guard(s);
+    for (const w of [...this.waiters]) w(s);
+    this.onChange?.();
+  }
+  // Heating with nothing in the mug: allow 3 seconds for a tilt or a sip, then stop.
+  // With AI-Heat on, empty only means the mug is waiting for a drink.
+  guard(s) {
+    if (this.ai || !(s.on && s.empty)) { this.emptySince = 0; if (s.on) this.stoppedEmpty = false; return; }
+    this.emptySince ||= Date.now();
+    if (Date.now() - this.emptySince >= 3000 && !this.stoppedEmpty) { this.stoppedEmpty = true; this.note('Empty, stopping heat'); this.stop(); }
+  }
+  poll() {
+    clearTimeout(this.timer);
+    this.timer = setTimeout(async () => {
+      if (this.stage !== 'ready') return;
+      if (!this.current && !document.hidden) {
+        const run = this.run;
+        const s = await this.read();
+        if (run !== this.run || this.stage !== 'ready') return;
+        if (!s && ++this.misses >= 4) { this.radio.close(); return this.lost('The mug stopped answering'); }
+      }
+      this.poll();
+    }, 2000);
+  }
+
+  push(...cmds) {
+    for (const c of cmds) {
+      if (c.replace) this.queue = this.queue.filter(q => q.bytes[0] !== c.bytes[0]);
+      this.queue.push(c);
+    }
+    this.onChange?.(); this.pump();
+  }
+  async pump() {
+    if (this.current) return;
+    const epoch = this.epoch;
+    while (this.queue.length) {
+      const c = this.current = this.queue.shift();
+      const ok = await this.carryOut(c, () => c.dead || epoch !== this.epoch);
+      if (epoch !== this.epoch) return;
+      if (!ok && !c.dead) { if (this.want.ai) this.ai = false; this.queue = []; this.want = {}; this.onFail?.(c.label); }
+      this.current = null;
+    }
+    this.want = {}; this.onChange?.();
+  }
+  async carryOut(c, dropped) {
+    if (c.skip?.(this.status)) return true;
+    for (let tries = 0; tries < 3; tries++) {
+      if (dropped()) return true;
+      try { await this.tx(c.bytes); } catch { await sleep(300); continue; }
+      if (!c.ok) { await sleep(150); return true; }
+      for (let i = 0; i < 3; i++) {
+        await sleep(250); if (dropped()) return true;
+        const s = await this.read(); if (dropped()) return true;
+        if (s && c.ok(s)) return true;
+      }
+    }
+    return !c.ok;
+  }
+
+  /* What the person can do */
+  same(c) { return s => Math.abs(s.target - Math.round(clampC(c) * 100) / 100) < 0.02; }
+  setTarget(c) { this.want.target = clampC(c); this.push({ bytes: CMD.target(c), ok: this.same(c), label: 'change the temperature', replace: true }); }
+  heat(c) {
+    this.want = { on: true, target: clampC(c) }; this.stoppedEmpty = false; this.emptySince = 0;
+    const target = { bytes: CMD.target(c), ok: this.same(c), skip: this.same(c), label: 'set the temperature' };
+    this.push(
+      { bytes: CMD.night([0, 0, 0], false), ok: s => !s.night, skip: s => !s.night, label: 'turn the night light off' },
+      { ...target },
+      { bytes: CMD.heat(true), ok: s => s.on, label: 'start heating' },
+      { ...target });                                            // in case starting reset the target
+  }
+  stop() {
+    this.queue.forEach(q => q.dead = true); if (this.current) this.current.dead = true;
+    this.queue = []; this.want = { on: false }; this.ai = false;
+    this.tx(CMD.aiHeat(false)).catch(() => {});                    // else the mug may restart by itself
+    this.tx(CMD.heat(false)).catch(() => {});
+    this.push({ bytes: CMD.heat(false), ok: s => !s.on, label: 'stop heating' });
+  }
+  night(rgb, on) {
+    if (!on) { this.want.night = false; this.push({ bytes: CMD.night(rgb, false), ok: s => !s.night, label: 'turn the night light off', replace: true }); return; }
+    const ai = this.ai; this.ai = false;
+    this.want = { ...this.want, night: true, on: false, music: null };
+    this.push(
+      { bytes: CMD.aiHeat(false), skip: s => !s.on && !ai },
+      { bytes: CMD.heat(false), ok: s => !s.on, skip: s => !s.on, label: 'stop heating' },
+      { bytes: CMD.music(null), skip: s => s.music === null },
+      { bytes: CMD.night(rgb, true), ok: s => s.night, label: 'turn the night light on', replace: true });
+  }
+  color(rgb) { this.want.night = true; this.push({ bytes: CMD.night(rgb, true), replace: true }); }
+  music(m) {
+    this.want.music = m;
+    if (m !== null) { this.want.night = false; this.push({ bytes: CMD.night([0, 0, 0], false), ok: s => !s.night, skip: s => !s.night, label: 'turn the night light off' }); }
+    this.push({ bytes: CMD.music(m), ok: s => s.music === m, label: 'change the music mode', replace: true });
+  }
+  aiHeat(on) {
+    if (!on) return this.stop();
+    this.want = { on: true, ai: true, night: false }; this.ai = true;
+    this.push(
+      { bytes: CMD.night([0, 0, 0], false), ok: s => !s.night, skip: s => !s.night, label: 'turn the night light off' },
+      { bytes: CMD.aiHeat(true) },
+      { bytes: CMD.heat(true), ok: s => s.on, label: 'turn AI-Heat on' },
+      { bytes: CMD.aiLeft });
+  }
+  // which: 'heatLight' or 'chargeLight'
+  light(which, on) { this.want[which] = on; this.push({ bytes: CMD[which](on), ok: s => s[which] === on, label: 'change that light', replace: true }); }
+  wait(h) { this.want.wait = h; this.push({ bytes: CMD.wait(h), ok: s => s.wait === h, label: 'change the turn-off time', replace: true }); }
+}
+
+/* ---------- Screen ---------- */
+const mug = new Mug(new Radio());
+let mem = { unit: 'F', hue: 40, lum: 70, white: false, mode: 0, ai: false };
+try { mem = { ...mem, ...JSON.parse(localStorage.getItem('mug') || '{}') }; } catch {}
+const save = () => { try { localStorage.setItem('mug', JSON.stringify(mem)); } catch {} };
+mug.ai = mem.ai;
+
+const toU = c => mem.unit === 'F' ? c * 1.8 + 32 : c;
+const toC = v => mem.unit === 'F' ? (v - 32) / 1.8 : v;
+const deg = c => Math.round(toU(c)) + '°' + mem.unit;
+const range = () => mem.unit === 'F' ? [120, 150] : [49, 66];
+let goal = null;                                                   // picked on the wheel, not yet sent (°C)
+let page = '';                                                     // '', 'set' or 'info'
+
+function rgbOf(h, lum) {
+  const v = lum / 100, f = n => { const k = (n + h / 60) % 6; return Math.round(255 * v * (1 - Math.max(0, Math.min(k, 4 - k, 1)))); };
+  return [f(5), f(3), f(1)];
+}
+function hueOf([r, g, b]) {
+  const M = Math.max(r, g, b), d = M - Math.min(r, g, b);
+  if (!d) return M ? { h: 40, white: true, lum: Math.max(10, Math.round(M / 255 * 20) * 5) } : null;
+  const h = M === r ? (g - b) / d : M === g ? 2 + (b - r) / d : 4 + (r - g) / d;
+  return { h: Math.round((h * 60 + 360) % 360), white: false, lum: Math.max(10, Math.round(M / 255 * 20) * 5) };
+}
+const COLORS = [['Red', 0], ['Orange', 24], ['Yellow', 48], ['Green', 120], ['Light blue', 190], ['Blue', 235], ['Purple', 285], ['White', null]];
+const rgb = (lum = mem.lum) => mem.white ? Array(3).fill(Math.round(lum * 2.55)) : rgbOf(mem.hue, lum);
+const text = (id, t) => { if ($(id).textContent !== t) $(id).textContent = t; };
+const press = (box, v) => box.querySelectorAll('button').forEach(b => b.setAttribute('aria-pressed', b.dataset.v === String(v)));
+const span = s => s >= 86400 ? Math.floor(s / 86400) + ' days' : s >= 3600 ? Math.floor(s / 3600) + ' hours' : Math.ceil(s / 60) + ' min';
+
+const ERR = {
+  'none-found': ['No mug picked', 'If it wasn’t in the list, check the steps below and try again.'],
+  'lost': ['Lost the mug', 'It may be out of range, out of battery or switched off.'],
+  'no-answer': ['The mug didn’t answer', 'Check the steps below and try again.'],
+  'not-a-mug': ['That isn’t an S6 Plus', 'The device you picked doesn’t have the S6 Plus controls.'],
+  'unknown-format': ['The mug answered in a way this app doesn’t know', 'The Bluetooth log shows what it sent.'],
+};
+const canBluetooth = () => !!navigator.bluetooth;
+const iPhone = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Mac/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
+
+function render() {
+  const s = mug.status, live = mug.stage === 'ready' && s, view = page || (live ? 'ctl' : 'home');
+  for (const v of ['home', 'ctl', 'set', 'info']) $(v).hidden = v !== view;
+  if (document.body.dataset.view !== view) { document.body.dataset.view = view; document.querySelector('[name=theme-color]').content = view === 'ctl' ? '#282828' : '#fb3454'; scrollTo(0, 0); if (view === 'ctl') wheelTo(shown()); }
+  if (view === 'home') renderHome();
+  if (view === 'ctl') renderMug(s, mug.want);
+  if (view === 'set') { press($('units'), mem.unit); $('waitrow').hidden = !live; if (live) press($('wait'), mug.want.wait ?? s.wait); }
+  if (view === 'info') renderInfo();
+}
+
+function renderHome() {
+  const say = (a, b = '') => { text('htitle', a); text('htext', b); };
+  const go = t => { text('go', t || 'Connecting…'); $('go').disabled = !t; };
+  const alt = t => { text('alt', t || ''); $('alt').hidden = !t; };
+  const ok = canBluetooth(); $('bluefy').hidden = ok || !iPhone; $('go').hidden = !ok; $('tips').hidden = !ok; alt('');
+  if (!ok) return iPhone ? say('Open this page in Bluefy', 'Safari and Chrome can’t use Bluetooth on an iPhone. Bluefy is a free browser that can.')
+    : say('This browser can’t use Bluetooth', 'Open this page in Chrome or Edge.');
+  if (mug.stage === 'searching') { say('S6 Plus', 'Pick your mug from the list.'); go(''); text('go', 'Looking…'); alt('Cancel'); }
+  else if (mug.stage === 'connecting') { say(mug.device.name, 'Connecting…'); go(''); alt('Cancel'); }
+  else if (mug.stage === 'reconnecting') { say(mug.device.name, 'Lost the connection. Trying again…'); go(''); alt('Cancel'); }
+  else {
+    const e = mug.error && (ERR[mug.error] || ['Couldn’t connect', mug.error]);
+    e ? say(...e) : say(mug.device?.name || 'S6 Plus', 'Not connected');
+    go(mug.device && mug.error !== 'not-a-mug' ? 'Reconnect' : 'Connect');
+    alt(mug.error === 'none-found' ? 'Show every Bluetooth device nearby' : mug.device ? 'Choose another mug' : '');
+  }
+}
+
+const shown = () => Math.round(toU(clampC(goal ?? mug.want.target ?? mug.status?.target ?? MIN_C)));
+function renderMug(s, w) {
+  const on = w.on ?? s.on, night = w.night ?? s.night, music = w.music !== undefined ? w.music : s.music, ai = mug.ai;
+  text('now', String(Math.round(toU(s.now)))); text('unit', '°' + mem.unit);
+  $('unit').setAttribute('x', 150 + $('now').textContent.length * 24 + 4);
+  text('pict', 'The drink is at ' + deg(s.now));
+  $('led').setAttribute('fill', night ? `rgb(${rgb(Math.max(60, mem.lum))})` : music !== null ? 'url(#rain)' : on ? '#ff2a1f' : s.charging ? '#00d423' : '#3a3a3c');
+
+  let a, b = '';
+  if (w.on === true && !s.on) a = 'Starting…';
+  else if (w.on === false && s.on) a = 'Stopping…';
+  else if (s.on && s.empty) { a = ai ? 'Waiting for a drink' : 'The mug is empty'; b = ai ? 'AI-Heat starts when you pour.' : 'Heating stops in a few seconds.'; }
+  else if (mug.stoppedEmpty) { a = 'Stopped: the mug was empty'; b = 'Pour a drink, then turn it on again.'; }
+  else if (s.on) a = (s.now < s.target - 1 ? 'Heating to ' : s.now > s.target + 1.5 ? 'Cooling to ' : 'Keeping ') + deg(s.target);
+  else if (night) a = 'Night light on';
+  else a = s.charging ? (s.battery >= 100 ? 'Charged' : 'Charging') : 'Standby';
+  text('say', a); text('more', b); $('more').hidden = !b;
+  text('pct', s.battery + '%'); $('batt').setAttribute('aria-label', `Battery ${s.battery}%`);
+  [...$('cells').children].forEach((c, i) => c.style.opacity = s.battery > i * 25 ? 1 : 0);
+
+  $('ctl').classList.toggle('on', on);
+  const v = shown(), [lo, hi] = range(), wh = $('wheel');
+  if (goal === null && v !== wheelV) wheelTo(v);
+  wh.setAttribute('aria-valuenow', v); wh.setAttribute('aria-valuemin', lo); wh.setAttribute('aria-valuemax', hi); wh.setAttribute('aria-valuetext', v + '°' + mem.unit);
+  $('up').disabled = v >= hi; $('down').disabled = v <= lo;
+  $('power').setAttribute('aria-label', on ? 'Stop heating' : 'Start heating');
+
+  $('music').setAttribute('aria-checked', music !== null); text('mname', music === null ? 'Mode –' : 'Mode ' + (music + 1));
+  $('modes').classList.toggle('live', music !== null); press($('modes'), music);
+  $('nightbtn').setAttribute('aria-pressed', night); $('tune').hidden = !night; $('nstop').hidden = !on;
+  $('lum').style.setProperty('--pick', `rgb(${rgb(100)})`);
+  $('dots8').querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-pressed', night && (mem.white ? COLORS[i][1] === null : COLORS[i][1] === mem.hue)));
+  for (const [id, k] of [['heatl', 'heatLight'], ['chargel', 'chargeLight']]) { $(id).setAttribute('aria-checked', !!(w[k] ?? s[k])); $(id).disabled = s[k] === null; }
+  $('ai').setAttribute('aria-checked', ai);
+  text('ainame', (ai ? 'On' : 'Off') + (mug.aiLeft === null ? '' : mug.aiLeft > 0 ? `, ${span(mug.aiLeft)} left` : ', no time left'));
+}
+
+function facts() {
+  const s = mug.status;
+  return [['Bluetooth name', mug.device?.name || '–'], ['Model', 'S6 Plus'], ['Firmware Version', mug.info?.fw || '–'], ['Hardware Version', mug.info?.hw || '–'],
+    ['Battery', s ? `${s.battery}% (${(s.mv / 1000).toFixed(2)} V)` : '–']];
+}
+function renderInfo() {
+  const rows = facts();
+  if (!$('facts').children.length) $('facts').innerHTML = rows.map(() => '<div class="li"><span></span><span></span></div>').join('');
+  rows.forEach(([k, v], i) => { const [a, b] = $('facts').children[i].children; a.textContent = k; b.textContent = v; });
+  if ($('logbox').open) text('log', mug.log.slice(-120).reverse().join('\n') || 'Nothing yet.');
+}
+
+/* ---------- Temperature wheel ---------- */
+const ROW = 54;
+let wheelV = null, quiet = 0, sendT, settleT;
+function drawWheel() {
+  const [lo, hi] = range(); let h = '';
+  for (let v = hi; v >= lo; v--) h += `<div>${v}°${mem.unit}</div>`;   // hotter is up
+  $('wheel').innerHTML = h; wheelV = null;
+}
+function wheelTo(v, smooth) {
+  wheelV = v; quiet = Date.now() + (smooth ? 500 : 120);
+  $('wheel').scrollTo({ top: (range()[1] - v) * ROW, behavior: smooth ? 'smooth' : 'instant' });
+}
+// Heating: send the new target. Not heating: keep it until the power button is tapped.
+function pick(v) {
+  const [lo, hi] = range(); goal = clampC(toC(Math.min(hi, Math.max(lo, v))));
+  clearTimeout(sendT);
+  sendT = setTimeout(() => { if (goal !== null && mug.stage === 'ready' && (mug.want.on ?? mug.status.on)) { const c = goal; goal = null; mug.setTarget(c); } }, 600);
+  render();
+}
+$('wheel').onscroll = () => { clearTimeout(settleT); settleT = setTimeout(readWheel, 160); if (Date.now() > quiet) readWheel(); };
+function readWheel() {
+  if (document.body.dataset.view !== 'ctl' || !$('wheel').offsetParent) return;   // a hidden wheel reads as its top, the hottest
+  const [lo, hi] = range(), v = Math.min(hi, Math.max(lo, hi - Math.round($('wheel').scrollTop / ROW)));
+  if (v !== wheelV) { wheelV = v; pick(v); }
+}
+const nudge = d => { const [lo, hi] = range(), v = Math.min(hi, Math.max(lo, shown() + d)); wheelTo(v, true); pick(v); };
+$('up').onclick = () => nudge(1); $('down').onclick = () => nudge(-1);
+$('wheel').onkeydown = e => { const d = { ArrowUp: 1, ArrowRight: 1, ArrowDown: -1, ArrowLeft: -1, PageUp: 5, PageDown: -5 }[e.key]; if (d) { e.preventDefault(); nudge(d); } };
+
+/* ---------- Buttons ---------- */
+let toastT;
+function toast(m) { text('toast', m); $('toast').hidden = false; clearTimeout(toastT); toastT = setTimeout(() => $('toast').hidden = true, 6000); }
+mug.onChange = () => {
+  if (mug.stage === 'ready' && !mug.synced && mug.status) {          // take over the light color stored in the mug
+    mug.synced = true; goal = null; const c = hueOf(mug.status.rgb);
+    if (c) { mem.white = c.white; if (Math.abs(mem.hue - c.h) > 2) mem.hue = c.h; mem.lum = c.lum; $('hue').value = mem.hue; $('lum').value = mem.lum; }
+  }
+  if (mug.stage !== 'ready') mug.synced = false;
+  if (mem.ai !== mug.ai) { mem.ai = mug.ai; save(); }
+  render();
+};
+mug.onFail = what => toast(`The mug didn’t ${what}. Move closer and try again.`);
+
+$('go').onclick = () => mug.start({ device: mug.error === 'not-a-mug' ? null : mug.device });
+$('alt').onclick = () => mug.stage !== 'idle' ? mug.leave() : mug.start({ all: mug.error === 'none-found' });
+$('back').onclick = () => mug.leave();
+$('dots').onclick = e => { e.stopPropagation(); $('menu').hidden = !$('menu').hidden; $('dots').setAttribute('aria-expanded', !$('menu').hidden); };
+document.addEventListener('click', () => { $('menu').hidden = true; $('dots').setAttribute('aria-expanded', false); });
+document.querySelectorAll('[data-go]').forEach(b => b.onclick = () => { page = b.dataset.go; render(); });
+document.querySelectorAll('.help').forEach(b => b.onclick = () => { const t = $(b.getAttribute('aria-controls')); t.hidden = !t.hidden; b.setAttribute('aria-expanded', !t.hidden); });
+
+$('power').onclick = () => {
+  if (mug.want.on ?? mug.status.on) return mug.stop();
+  const c = goal ?? mug.status.target; goal = null; mug.heat(c);
+};
+const ART = ['linear-gradient(115deg,#0b1f3a 10%,#1fae8c 35%,#0d3b52 48%,#7be0a5 62%,#241a52 85%)', 'linear-gradient(#f7c59a 0 32%,#2d8fb8 33%,#0f5d86 60%,#e8dcc0 62%,#c9b48c)',
+  'radial-gradient(circle,#fff 4%,#ffb347 14%,#e0407a 34%,#33205e 62%,#0d0a20)', 'linear-gradient(168deg,#f4b183 30%,#c96a3c 31% 52%,#8a3f2a 53% 74%,#5a271f 75%)',
+  'linear-gradient(#2b1d5a,#a8386f 46%,#ff8a4c 60%,#141026 62%)', 'radial-gradient(circle at 30% 60%,#fff 0 16%,#0000 40%),radial-gradient(circle at 72% 46%,#ffe9f1 0 14%,#0000 42%),linear-gradient(#6fb3e8,#c9b3ea)'];
+$('modes').innerHTML = ART.map((g, i) => `<button data-v="${i}"><i style="background:${g}"></i>Mode ${i + 1}</button>`).join('');
+const setMode = m => { mem.mode = m; save(); mug.music(m); };
+$('modes').onclick = e => { const b = e.target.closest('button'); if (b) setMode(+b.dataset.v); };
+const isOn = id => $(id).getAttribute('aria-checked') === 'true';
+$('music').onclick = () => isOn('music') ? mug.music(null) : setMode(mem.mode);
+$('ai').onclick = () => {
+  if (!isOn('ai') && mug.aiLeft === 0) return toast('AI-Heat has no time left on this mug. VSITOO’s app is where you add more.');
+  mug.aiHeat(!isOn('ai'));
+};
+
+$('hue').value = mem.hue; $('lum').value = mem.lum;
+$('dots8').innerHTML = COLORS.map(([n, h], i) => `<button data-i="${i}" aria-label="${n}"><i style="background:${h === null ? '#fff' : `hsl(${h} 100% 52%)`}"></i></button>`).join('');
+$('dots8').onclick = e => {
+  const b = e.target.closest('button'); if (!b) return;
+  const h = COLORS[b.dataset.i][1]; mem.white = h === null; if (h !== null) $('hue').value = mem.hue = h; save();
+  (mug.want.night ?? mug.status.night) ? mug.color(rgb()) : mug.night(rgb(), true); render();
+};
+$('heatl').onclick = () => mug.light('heatLight', !isOn('heatl')); $('chargel').onclick = () => mug.light('chargeLight', !isOn('chargel'));
+$('nightbtn').onclick = () => mug.night(rgb(), !(mug.want.night ?? mug.status.night));
+for (const k of ['hue', 'lum']) $(k).oninput = e => { mem[k] = +e.target.value; if (k === 'hue') mem.white = false; save(); if (mug.want.night ?? mug.status?.night) mug.color(rgb()); };
+
+$('units').onclick = e => { const v = e.target.dataset.v; if (!v) return; mem.unit = v; save(); drawWheel(); render(); };
+$('wait').onclick = e => { const v = +e.target.dataset.v; if (v) mug.wait(v); };
+$('logbox').ontoggle = render;
+$('copy').onclick = async () => {
+  const all = facts().map(r => r.join(': ')).join('\n') + '\n\n' + mug.log.join('\n');
+  try { await navigator.clipboard.writeText(all); toast('Device info and log copied.'); } catch { toast('Couldn’t copy. Open the log and select the text.'); }
+};
+document.addEventListener('visibilitychange', () => { if (!document.hidden && mug.stage === 'ready' && !mug.current) mug.read(); });
+
+drawWheel(); render();
+setTimeout(render, 1000);                                          // some browsers add Bluetooth just after the page loads
+window.__mug = mug;
+}
+</script>
+</body>
+</html>
