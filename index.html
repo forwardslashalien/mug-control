@@ -272,7 +272,7 @@ function parseStatus(b) {
 class Radio {
   async find(all) {
     const opts = all ? { acceptAllDevices: true }
-      : { filters: [{ namePrefix: 'S6' }, { namePrefix: 'VSITOO' }, { services: [UUID.service] }] };
+      : { filters: ['S6', 's6', 'VSITOO', 'Vsitoo', 'vsitoo'].map(namePrefix => ({ namePrefix })) };   // by name only: the mug may not announce its service
     try {
       const dev = await navigator.bluetooth.requestDevice({ ...opts, optionalServices: [UUID.service] });
       return dev && { name: dev.name || 'S6 Plus', dev };
@@ -291,7 +291,7 @@ class Radio {
   }
   async setUp(dev) {
     const gatt = await dev.gatt.connect();
-    const svc = await gatt.getPrimaryService(UUID.service).catch(() => { throw new Error('not-a-mug'); });
+    const svc = await gatt.getPrimaryService(UUID.service).catch(e => { this.note?.('Service: ' + (e?.message || e)); throw new Error('not-a-mug'); });
     this.tx = await svc.getCharacteristic(UUID.write);
     const rx = await svc.getCharacteristic(UUID.notify);
     if (this.rx !== rx) {
@@ -314,6 +314,7 @@ class Radio {
 class Mug {
   constructor(radio) {
     this.radio = radio; this.stage = 'idle'; this.log = []; this.ai = false; this.reset();
+    radio.note = m => this.note(m);
     radio.onData = b => this.receive(b);
     radio.onClose = why => this.lost(why);
   }
@@ -526,7 +527,7 @@ const press = (box, v) => box.querySelectorAll('button').forEach(b => b.setAttri
 const span = s => s >= 86400 ? Math.floor(s / 86400) + ' days' : s >= 3600 ? Math.floor(s / 3600) + ' hours' : Math.ceil(s / 60) + ' min';
 
 const ERR = {
-  'none-found': ['No mug picked', 'If it wasn’t in the list, check the steps below and try again.'],
+  'none-found': ['No mug picked', 'If it wasn’t in the list, check the steps below, then show every device.'],
   'lost': ['Lost the mug', 'It may be out of range, out of battery or switched off.'],
   'no-answer': ['The mug didn’t answer', 'Check the steps below and try again.'],
   'not-a-mug': ['That isn’t an S6 Plus', 'The device you picked doesn’t have the S6 Plus controls.'],
@@ -559,7 +560,7 @@ function renderHome() {
     const e = mug.error && (ERR[mug.error] || ['Couldn’t connect', mug.error]);
     e ? say(...e) : say(mug.device?.name || 'S6 Plus', 'Not connected');
     go(mug.device && mug.error !== 'not-a-mug' ? 'Reconnect' : 'Connect');
-    alt(mug.error === 'none-found' ? 'Show every Bluetooth device nearby' : mug.device ? 'Choose another mug' : '');
+    alt(mug.device && mug.error !== 'not-a-mug' ? 'Choose another mug' : 'Mug not in the list? Show every device');
   }
 }
 
@@ -656,7 +657,7 @@ mug.onChange = () => {
 mug.onFail = what => toast(`The mug didn’t ${what}. Move closer and try again.`);
 
 $('go').onclick = () => mug.start({ device: mug.error === 'not-a-mug' ? null : mug.device });
-$('alt').onclick = () => mug.stage !== 'idle' ? mug.leave() : mug.start({ all: mug.error === 'none-found' });
+$('alt').onclick = () => mug.stage !== 'idle' ? mug.leave() : mug.start({ all: !mug.device || mug.error === 'not-a-mug' });
 $('back').onclick = () => mug.leave();
 $('dots').onclick = e => { e.stopPropagation(); $('menu').hidden = !$('menu').hidden; $('dots').setAttribute('aria-expanded', !$('menu').hidden); };
 document.addEventListener('click', () => { $('menu').hidden = true; $('dots').setAttribute('aria-expanded', false); });

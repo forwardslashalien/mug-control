@@ -187,6 +187,11 @@ function fakeMug() {
   run('closing the list offers every device', () => { sim.pick = 'cancel'; }, async t => {
     await t.page.click('#go'); await t.say('No mug picked'); await t.sim(() => { sim.pick = 'ok'; }); await t.page.click('#alt'); await t.page.waitForSelector('#ctl:not([hidden])'); assert.equal(await t.sim(() => sim.asked.acceptAllDevices), true);
   });
+  run('every device can be listed from the start, and the normal list filters by name only', null, async t => {
+    assert.match(await t.page.textContent('#alt'), /Show every device/); await t.connect();
+    assert(await t.sim(() => sim.asked.filters.every(f => f.namePrefix && !f.services) && sim.asked.optionalServices.length === 1));
+    await t.page.click('#back'); await t.page.click('#alt'); await t.page.waitForSelector('#ctl:not([hidden])'); assert(await t.sim(() => !!sim.asked.filters));
+  });
   run('disconnect', null, async t => { await t.connect(); await t.page.click('#back'); await t.say('S6-PLUS-0000'); assert.equal(await t.sim(() => sim.dev.gatt.connected), false); });
   run('Safari on iPhone points to Bluefy', null, async t => { await t.say('Open this page in Bluefy'); assert(await t.page.isVisible('#bluefy')); await t.shot('safari'); }, { bt: false });
 
