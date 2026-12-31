@@ -6,7 +6,7 @@ const shots = process.argv[2];
 // Runs inside the page: a pretend navigator.bluetooth with a pretend mug behind it.
 function fakeMug() {
   const m = window.sim = {
-    s: { flags: 0x10, now: 23.88, target: 48.88, wait: 2, rgb: [0xFF, 0xD1, 0], music: 0x16, batt: 43, night: 0, heatL: 0, chargeL: 0 }, ai: 0, aiLeft: 2505600,
+    s: { flags: 0x10, now: 23.88, target: 48.88, wait: 2, rgb: [0xFF, 0xD1, 0], music: 0x16, batt: 43, night: 0, heatL: 0, chargeL: 0 }, ai: 0, aiLeft: 2505600, both: 'no',
     sent: [], ignore: 0, startResets: false, short: false, odd: false, mute: false, connects: 0, refuse: 0, busy: false, service: true, pick: 'ok',
   };
   const two = v => [Math.floor(v + 1e-6), Math.round((v - Math.floor(v + 1e-6)) * 100)];
@@ -25,8 +25,8 @@ function fakeMug() {
     if (m.ignore > 0) { m.ignore--; return; }
     if (op === 4) s.target = b[1] + b[2] / 100;
     if (op === 5) s.wait = b[1];
-    if (op === 6) { if (b[1]) { s.flags |= 1; s.night = 0; if (m.startResets) s.target = 54.44; } else s.flags &= ~0x0D; }
-    if (op === 7) { s.rgb = [b[1], b[2], b[3]]; s.night = b[4]; if (b[4]) s.flags &= ~1; }
+    if (op === 6) { if (b[1]) { s.flags |= 1; if (m.both === 'no' || m.both === 'late') s.night = 0; if (m.startResets) s.target = 54.44; } else s.flags &= ~0x0D; }
+    if (op === 7) { s.rgb = [b[1], b[2], b[3]]; s.night = b[4]; if (b[4] && m.both !== 'yes') m.both === 'late' ? setTimeout(() => { s.flags &= ~1; }, 1300) : (s.flags &= ~1); }
     if (op === 9) s.music = b[1];
     if (op === 0x0B) s.heatL = b[1];
     if (op === 0x0C) s.chargeL = b[1];
@@ -129,6 +129,31 @@ function fakeMug() {
   });
   run('starting to heat turns the night light off', () => { sim.s.night = 1; sim.s.target = 60; }, async t => {
     await t.connect(); await t.page.click('#power'); await t.say('Heating to 140°F'); await t.idle(); assert.equal(await t.sent(), '0700000000 0601');
+  });
+  const purple = '[aria-label="Purple"]', tinted = () => [sim.s.flags & 1, sim.s.night, sim.s.rgb[2] > sim.s.rgb[1]].join(), on = t => t.page.getAttribute('#tint', 'aria-checked');
+  const works = t => t.page.waitForFunction(() => tintsay.textContent === 'The mug says both are on', null, { timeout: 15000 });
+  run('color while heating: a mug that allows both', () => { sim.both = 'yes'; sim.s.target = 60; }, async t => {
+    await t.connect(); await t.page.click(purple); await t.idle(); await t.page.click('#tint'); await t.page.click('#power'); await works(t); await t.idle();
+    assert.equal(await t.sim(tinted), '1,1,true'); await t.say('Heating to 140°F'); await t.sim(() => { sim.sent.length = 0; }); await t.shot('tint');
+    await t.page.click('[aria-label="Green"]'); await t.idle(); assert.deepStrictEqual(await t.sim(() => sim.s.rgb.map(v => v > 0)), [false, true, false]); assert(!/060/.test(await t.sent()), 'heat left alone');
+    await t.page.click('#tint'); await t.idle(); assert.equal(await t.sim(() => [sim.s.flags & 1, sim.s.night].join()), '1,0');
+  });
+  run('color while heating: needs the heat switched on again', () => { sim.both = 'heatlast'; sim.startResets = true; sim.s.target = 60; }, async t => {
+    await t.connect(); await t.page.click(purple); await t.idle(); await t.page.click('#tint'); await t.page.click('#power'); await works(t); await t.idle(); assert.equal(await t.sim(tinted), '1,1,true'); assert.equal(await t.sim(() => sim.s.target), 60);
+  });
+  for (const kind of ['no', 'late']) run('color while heating: a mug that refuses goes back to heating (' + kind + ')', kind === 'no' ? () => { sim.s.flags = 1; sim.s.target = 60; } : () => { sim.both = 'late'; sim.s.flags = 1; sim.s.target = 60; }, async t => {
+    await t.connect(); await t.page.click('#tint'); await t.page.waitForSelector('#toast:not([hidden])', { timeout: 20000 }); assert.match(await t.page.textContent('#toast'), /wouldn’t show a color/); await t.idle(); await t.page.waitForTimeout(1500);
+    assert.equal(await t.sim(() => [sim.s.flags & 1, sim.s.night, sim.s.target].join()), '1,0,60'); assert.equal(await on(t), 'false'); await t.say('Heating to 140°F');
+  });
+  run('color while heating: stop always wins', () => { sim.s.flags = 1; }, async t => {
+    await t.connect(); await t.page.click('#tint'); await t.page.waitForTimeout(2100); await t.page.click('#power'); await t.idle(); await t.page.waitForTimeout(3000); assert.equal(await t.sim(() => sim.s.flags & 1), 0);
+  });
+  run('color while heating: puts a dropped light back, never restarts heat', () => { sim.both = 'yes'; sim.s.flags = 1; }, async t => {
+    await t.connect(); await t.page.click('#tint'); await works(t); await t.idle(); await t.sim(() => { sim.s.night = 0; }); await t.page.waitForFunction(() => sim.s.night === 1, null, { timeout: 8000 }); await works(t); await t.idle();
+    await t.sim(() => { sim.sent.length = 0; sim.s.flags &= ~1; }); await t.page.waitForSelector('#toast:not([hidden])', { timeout: 8000 }); await t.page.waitForTimeout(2500); assert.equal(await t.sent(), ''); assert.equal(await on(t), 'false');
+  });
+  run('color while heating: an empty mug still stops', () => { sim.both = 'yes'; sim.s.flags = 1; }, async t => {
+    await t.connect(); await t.page.click('#tint'); await works(t); await t.sim(() => { sim.s.flags = 5; }); await t.say('Stopped: the mug was empty'); assert.equal(await t.sim(() => sim.s.flags & 1), 0);
   });
   run('one-tap colors, white and brightness', null, async t => {
     await t.connect(); await t.page.click('[aria-label="Blue"]'); await t.idle(); assert.equal(await t.sim(() => sim.s.night), 1);

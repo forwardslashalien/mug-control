@@ -184,10 +184,11 @@ summary::after{content:"";width:9px;height:9px;border:solid #77797e;border-width
     <div id="modes"></div></section>
 
   <section class="card"><h2>Night Light Mode<button class="help" aria-label="About Night Light Mode" aria-expanded="false" aria-controls="t2"></button></h2>
-    <p class="tip" id="t2" hidden>Turns the mug into a lamp. Tap a color to switch it on. The mug can’t heat while the night light is on.</p>
+    <p class="tip" id="t2" hidden>Turns the mug into a lamp. Tap a color to switch it on. The mug normally stops heating while the night light is on. “Color while heating” asks it to do both.</p>
     <button id="nightbtn" aria-label="Night light"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8.5 17.5c0-2-3.5-3.4-3.5-7.5a7 7 0 0 1 14 0c0 4.1-3.5 5.5-3.5 7.5zM9 21h6"/><path d="M12.5 6.5a3.6 3.6 0 1 0 2.7 5.3 3.2 3.2 0 0 1-2.7-5.3z"/></svg></button>
     <div id="dots8"></div>
     <p class="tip" id="nstop" style="text-align:center">Turning this on stops the heating.</p>
+    <div class="line"><span>Color while heating<small class="sub" id="tintsay" style="display:block"></small></span><button class="sw" id="tint" role="switch" aria-label="Color while heating"><span aria-hidden="true">OFF</span><span aria-hidden="true">ON</span></button></div>
     <div id="tune"><label for="hue">Color</label><input id="hue" type="range" min="0" max="359"><label for="lum">Brightness</label><input id="lum" type="range" min="10" max="100" step="5"></div></section>
 
   <section class="card"><h2>Status Lights<button class="help" aria-label="About Status Lights" aria-expanded="false" aria-controls="t4"></button></h2>
@@ -322,6 +323,7 @@ class Mug {
   reset() {
     this.epoch = (this.epoch || 0) + 1;                          // anything still running for the old connection gives up
     this.status = null; this.info = null; this.aiLeft = null; this.want = {}; this.queue = []; this.current = null;
+    this.tintAt = 0; this.relit = 0;
     this.waiters = []; this.chain = Promise.resolve(); this.emptySince = 0; this.odd = 0; this.misses = 0;
     clearTimeout(this.timer);
   }
@@ -403,7 +405,7 @@ class Mug {
     const s = parseStatus(b);
     if (!s) { this.odd++; return; }
     this.status = s; this.misses = 0;
-    this.guard(s);
+    this.guard(s); this.keepTint(s);
     for (const w of [...this.waiters]) w(s);
     this.onChange?.();
   }
@@ -448,6 +450,7 @@ class Mug {
     this.want = {}; this.onChange?.();
   }
   async carryOut(c, dropped) {
+    if (c.run) return c.run(dropped);
     if (c.skip?.(this.status)) return true;
     for (let tries = 0; tries < 3; tries++) {
       if (dropped()) return true;
@@ -473,10 +476,53 @@ class Mug {
       { ...target },
       { bytes: CMD.heat(true), ok: s => s.on, label: 'start heating' },
       { ...target });                                            // in case starting reset the target
+    this.relit = 0; const rgb = this.tint?.(); if (rgb) this.showTint(rgb);
+  }
+
+  /* Color while heating. The mug normally drops one when the other starts, so ask for both and believe only what it reports back. */
+  showTint(rgb) {
+    this.want = { ...this.want, on: true, night: true, music: null }; this.tintAt = 0;
+    this.push({ bytes: CMD.music(null), skip: s => s.music === null }, { bytes: CMD.night(rgb, true), replace: true, run: dropped => this.tryTint(rgb, dropped) });
+  }
+  async tryTint(rgb, dropped) {
+    const target = this.status.target, say = s => s ? `heat ${s.on ? 'on' : 'off'}, light ${s.night ? 'on' : 'off'}` : 'no answer';
+    // Both have to stay on for 5 readings in a row: the mug can take a moment to drop one.
+    const settle = async () => {
+      let s = null, good = 0;
+      for (let i = 0; i < 8 && good < 5; i++) {
+        await sleep(400); if (dropped()) return null;
+        s = await this.read(); if (dropped()) return null;
+        good = s && s.on && s.night ? good + 1 : 0;
+        if (i >= 3 && !good) break;
+      }
+      return { s, both: good >= 5 };
+    };
+    try { await this.tx(CMD.night(rgb, true)); } catch {}
+    let r = await settle(); if (!r) return true;
+    this.note('Color while heating, light sent: ' + say(r.s));
+    if (!r.both && r.s && !r.s.on && !r.s.empty) {
+      try { await this.tx(CMD.heat(true)); } catch {}
+      r = await settle(); if (!r) return true;
+      this.note('Color while heating, heat sent again: ' + say(r.s));
+    }
+    const fixTarget = { bytes: CMD.target(target), ok: this.same(target), skip: this.same(target), label: 'set the temperature' };
+    if (r.both) { this.tintAt = Date.now(); this.queue.unshift(fixTarget); this.onTint?.('works'); return true; }
+    this.want = { on: true, night: false };
+    this.queue = [{ bytes: CMD.night([0, 0, 0], false), ok: s => !s.night, skip: s => !s.night, label: 'turn the night light off' },
+      { bytes: CMD.heat(true), ok: s => s.on, skip: s => s.on || s.empty, label: 'go back to heating' }, fixTarget];
+    this.onTint?.('refused'); return true;
+  }
+  // The mug may drop the light later by itself: put it back a few times. Never restart heat that went off by itself.
+  keepTint(s) {
+    if (this.current || this.queue.length) return;
+    const rgb = this.tint?.();
+    if (!s.on) { const soon = this.tintAt && Date.now() - this.tintAt < 60000; this.tintAt = 0; if (soon && rgb && !s.empty) this.onTint?.('stopped'); return; }
+    if (!rgb || s.night || s.empty || this.ai || s.music !== null) return;
+    if (++this.relit > 3) this.onTint?.('refused'); else this.showTint(rgb);
   }
   stop() {
     this.queue.forEach(q => q.dead = true); if (this.current) this.current.dead = true;
-    this.queue = []; this.want = { on: false }; this.ai = false;
+    this.queue = []; this.want = { on: false }; this.ai = false; this.tintAt = 0;
     this.tx(CMD.aiHeat(false)).catch(() => {});                    // else the mug may restart by itself
     this.tx(CMD.heat(false)).catch(() => {});
     this.push({ bytes: CMD.heat(false), ok: s => !s.on, label: 'stop heating' });
@@ -513,10 +559,10 @@ class Mug {
 
 /* ---------- Screen ---------- */
 const mug = new Mug(new Radio());
-let mem = { unit: 'F', hue: 40, lum: 70, white: false, mode: 0, ai: false };
+let mem = { unit: 'F', hue: 40, lum: 70, white: false, mode: 0, ai: false, tint: false };
 try { mem = { ...mem, ...JSON.parse(localStorage.getItem('mug') || '{}') }; } catch {}
 const save = () => { try { localStorage.setItem('mug', JSON.stringify(mem)); } catch {} };
-mug.ai = mem.ai;
+mug.ai = mem.ai; mug.tint = () => mem.tint && rgb();
 
 const toU = c => mem.unit === 'F' ? c * 1.8 + 32 : c;
 const toC = v => mem.unit === 'F' ? (v - 32) / 1.8 : v;
@@ -611,7 +657,9 @@ function renderMug(s, w, held) {
 
   $('music').setAttribute('aria-checked', music !== null); text('mname', music === null ? 'Mode –' : 'Mode ' + (music + 1));
   $('modes').classList.toggle('live', music !== null); press($('modes'), music);
-  $('nightbtn').setAttribute('aria-pressed', night); $('tune').hidden = !night; $('nstop').hidden = !on;
+  $('nightbtn').setAttribute('aria-pressed', night); $('tune').hidden = !night; $('nstop').hidden = !on || mem.tint;
+  $('tint').setAttribute('aria-checked', mem.tint);
+  text('tintsay', !mem.tint ? 'Experimental' : !on ? 'Starts when the mug heats' : mug.tintAt ? 'The mug says both are on' : 'Trying…');
   $('lum').style.setProperty('--pick', `rgb(${rgb(100)})`);
   $('dots8').querySelectorAll('button').forEach((b, i) => b.setAttribute('aria-pressed', night && (mem.white ? COLORS[i][1] === null : COLORS[i][1] === mem.hue)));
   for (const [id, k] of [['heatl', 'heatLight'], ['chargel', 'chargeLight']]) { $(id).setAttribute('aria-checked', !!(w[k] ?? s[k])); $(id).disabled = s[k] === null; }
@@ -665,12 +713,17 @@ let toastT;
 function toast(m) { text('toast', m); $('toast').hidden = false; clearTimeout(toastT); toastT = setTimeout(() => $('toast').hidden = true, 6000); }
 mug.onChange = () => {
   if (mug.stage === 'ready' && !mug.synced && mug.status) {          // take over the light color stored in the mug
-    mug.synced = true; goal = null; const c = hueOf(mug.status.rgb);
+    mug.synced = true; goal = null; const c = !mem.tint && hueOf(mug.status.rgb);
     if (c) { mem.white = c.white; if (Math.abs(mem.hue - c.h) > 2) mem.hue = c.h; mem.lum = c.lum; $('hue').value = mem.hue; $('lum').value = mem.lum; }
   }
   if (mug.stage !== 'ready' && !mug.resuming) mug.synced = false;
   if (mem.ai !== mug.ai) { mem.ai = mug.ai; save(); }
   render();
+};
+mug.onTint = how => {
+  if (how === 'works') return render();
+  mem.tint = false; save(); render();
+  toast(how === 'stopped' ? 'The mug stopped heating by itself, so “Color while heating” is off now.' : 'The mug wouldn’t show a color while heating. It’s back to normal heating.');
 };
 mug.onFail = what => toast(`The mug didn’t ${what}. Move closer and try again.`);
 
@@ -704,11 +757,18 @@ $('dots8').innerHTML = COLORS.map(([n, h], i) => `<button data-i="${i}" aria-lab
 $('dots8').onclick = e => {
   const b = e.target.closest('button'); if (!b) return;
   const h = COLORS[b.dataset.i][1]; mem.white = h === null; if (h !== null) $('hue').value = mem.hue = h; save();
-  (mug.want.night ?? mug.status.night) ? mug.color(rgb()) : mug.night(rgb(), true); render();
+  tinting() ? mug.showTint(rgb()) : (mug.want.night ?? mug.status.night) ? mug.color(rgb()) : mug.night(rgb(), true); render();
 };
+const heating = () => mug.want.on ?? mug.status?.on, tinting = () => mem.tint && heating();
+const setTint = on => {
+  mem.tint = on; save(); mug.relit = 0; mug.tintAt = 0;
+  if (heating() && !mug.ai) on ? mug.showTint(rgb()) : mug.night([0, 0, 0], false);
+  render();
+};
+$('tint').onclick = () => setTint(!mem.tint);
 $('heatl').onclick = () => mug.light('heatLight', !isOn('heatl')); $('chargel').onclick = () => mug.light('chargeLight', !isOn('chargel'));
-$('nightbtn').onclick = () => mug.night(rgb(), !(mug.want.night ?? mug.status.night));
-for (const k of ['hue', 'lum']) $(k).oninput = e => { mem[k] = +e.target.value; if (k === 'hue') mem.white = false; save(); if (mug.want.night ?? mug.status?.night) mug.color(rgb()); };
+$('nightbtn').onclick = () => tinting() ? setTint(false) : mug.night(rgb(), !(mug.want.night ?? mug.status.night));
+for (const k of ['hue', 'lum']) $(k).oninput = e => { mem[k] = +e.target.value; if (k === 'hue') mem.white = false; save(); if (tinting()) mug.showTint(rgb()); else if (mug.want.night ?? mug.status?.night) mug.color(rgb()); };
 
 $('units').onclick = e => { const v = e.target.dataset.v; if (!v) return; mem.unit = v; save(); drawWheel(); render(); };
 $('wait').onclick = e => { const v = +e.target.dataset.v; if (v) mug.wait(v); };
